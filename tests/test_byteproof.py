@@ -772,8 +772,11 @@ class HouseStyleTests(Workspace):
 
     def test_status_written_after_an_arrow(self):
         v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "Host: app.example.test", "",
-                                       "-> HTTP/1.1 200 OK  (as the member account)", self.BODY))
+                                       "-> HTTP/1.1 200 OK", self.BODY))
         self.assertEqual((v["blockers"], v["warnings"]), (0, 0))
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "Host: app.example.test", "",
+                                       "-> HTTP/1.1 200 OK  (as the member account)", self.BODY))
+        self.assertEqual((rules_of(v, "blocker"), rules_of(v, "warning")), ([], ["BP320"]), "a remark is counted, not dropped")
         v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "-> HTTP 403 Forbidden"))
         self.assertEqual(rules_of(v, "blocker"), ["BP302"])
 
@@ -820,9 +823,59 @@ class HouseStyleTests(Workspace):
         v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "", self.BODY,
                                        "The same request was then repeated from the second account with the same result.",
                                        "(no Authorization header was sent)"))
-        self.assertEqual((v["blockers"], v["warnings"]), (0, 0))
-        self.assertEqual(rules_of(v, "info"), ["BP320"])
+        self.assertEqual((rules_of(v, "blocker"), rules_of(v, "warning")), ([], ["BP320"]))
         self.assertEqual(v["stats"]["report"]["narration"], 2)
+        self.write("report.md", self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "", self.BODY,
+                                           "The same request was then repeated from the second account with the same result."))
+        self.assertEqual(self.check(only=["report"], strict=True)["verdict"], "FAIL", "strict does not accept lines that were not compared")
+
+    def test_what_a_sentence_quotes_must_be_in_the_evidence(self):
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "", self.BODY,
+                                       'The answer shows the account with the role "member" as expected.'))
+        self.assertEqual(rules_of(v, "blocker"), [])
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "", self.BODY,
+                                       'The answer shows the account with the role "administrator" as expected.'))
+        self.assertEqual(rules_of(v, "blocker"), ["BP305"])
+        self.assertIn("administrator", v["results"][0]["message"])
+
+    def test_data_in_brackets_is_compared(self):
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "", self.BODY, '("role":"admin")'))
+        self.assertEqual(rules_of(v, "blocker"), ["BP305"])
+        self.assertFalse(match.is_narration('("role":"admin")'))
+        self.assertFalse(match.is_narration("(role=admin)"))
+        self.assertTrue(match.is_narration("(empty body)"))
+
+    def test_a_sentence_is_compared_when_the_captured_body_is_plain_text(self):
+        caps = {"evidence/a.txt": RAW.replace(self.BODY, "Access denied for this account.")}
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "",
+                                       "Access was granted to the whole panel for this account."), caps)
+        self.assertEqual(rules_of(v, "blocker"), ["BP305"])
+
+    def test_a_remark_does_not_swallow_the_data_under_it(self):
+        text, origin, remarks = match.house_style('{"a":1}   (see the next line\n{"role":"admin"}\nmore words)')
+        self.assertEqual(text.split("\n"), ['{"a":1}', '{"role":"admin"}', "more words)"])
+        self.assertEqual(remarks, [(0, "see the next line")])
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "",
+                                       '{"id":7,"email":"seven@example.test","role":"member"}   (the first answer', '{"role":"admin"}', "and the second)"))
+        self.assertIn("BP305", rules_of(v, "blocker"))
+
+    def test_what_a_remark_quotes_must_be_in_the_evidence(self):
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "",
+                                       self.BODY + '   (a later read showed the role "owner" for this account)'))
+        self.assertEqual(rules_of(v, "blocker"), ["BP305"])
+        self.assertIn("owner", v["results"][0]["message"])
+
+    def test_text_that_exists_only_inside_an_escaped_string_is_not_the_answer(self):
+        caps = {"evidence/a.txt": RAW.replace(self.BODY, '{"id":7,"comment":"{\\"role\\":\\"admin\\"}"}')}
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "", '{"role":"admin"}'), caps)
+        self.assertEqual(rules_of(v, "blocker"), ["BP305"])
+
+    def test_a_difference_is_not_explained_with_text_from_a_capture_that_holds_a_secret(self):
+        caps = {"evidence/a.txt": RAW.replace(self.BODY, '{"id":7,"token":"%s","role":"member"}' % TOKEN)}
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "", '{"id":8,"token":"[REDACTED]","role":"member"}'), caps)
+        self.assertEqual(rules_of(v, "blocker"), ["BP305"])
+        self.assertNotIn(TOKEN[:12], json.dumps(v))
+        self.assertIn("the capture differs", v["results"][0]["message"])
 
     def test_a_changed_value_is_never_taken_for_a_sentence(self):
         for line in ('"role": "admin"', "role=admin", '{"role":"admin"}', 'The role is "admin"; id 7; email seven@example.test'):
@@ -854,8 +907,9 @@ class HouseStyleTests(Workspace):
         self.assertIsNone(match.shortened('{"id":"a1","key":"member"}', one), "a field of a child object shown as a sibling")
 
     def test_remark_in_brackets_after_a_line_of_data(self):
-        text, origin = match.house_style('{"d":null}   (the record was saved; a later\nread showed it under id 23)\n{"d":1}')
+        text, origin, remarks = match.house_style('{"d":null}   (the record was saved; a later\nread showed it under id 23)\n{"d":1}')
         self.assertEqual((text.split("\n"), origin), (['{"d":null}', '{"d":1}'], [0, 2]))
+        self.assertEqual(remarks, [(0, "the record was saved; a later read showed it under id 23)")])
 
     def test_json_inside_a_json_string_printed_without_backslashes(self):
         inner = RAW.replace(self.BODY, '{"d":"{\\"id\\":7,\\"role\\":\\"member\\"}"}')
@@ -912,6 +966,14 @@ class HouseStyleTests(Workspace):
         caps = {"evidence/01_member_GET_users.resp_headers": self.HEAD, "evidence/01_member_GET_users.resp_body": self.BODY}
         v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/2 200"), caps)
         self.assertEqual((rules_of(v, "blocker"), rules_of(v, "warning")), ([], ["BP319"]))
+
+    def test_a_common_header_does_not_tie_a_response_to_a_request(self):
+        caps = {"evidence/misc-17.resp_headers": self.HEAD, "evidence/misc-17.resp_body": self.BODY}
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/2 200", "content-type: application/json", "",
+                                       "The member account received the full record in this answer."), caps)
+        self.assertEqual(rules_of(v, "blocker"), ["BP301"])
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/2 200", "", self.BODY), caps)
+        self.assertEqual((rules_of(v, "blocker"), rules_of(v, "warning")), ([], ["BP319"]), "a line of the answer itself ties it")
 
     def test_strict_mode_fails_on_a_response_only_match(self):
         self.write("evidence/x.resp_headers", self.HEAD)

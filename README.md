@@ -58,16 +58,17 @@ A report is not a packet dump. ByteProof reads proof the way testers print it:
 
 | Written in the report | Read as |
 |---|---|
-| `-> HTTP/2 200 OK  (empty body)` after a request | the status of that request; the remark is dropped |
+| `-> HTTP/2 200 OK  (empty body)` after a request | the status of that request; the remark is commentary |
 | `GET /api/users/8 -> 404 "no such user"` | a request, its status and a line of its answer |
 | `Authorization: Bearer <member token>` | a redacted value, like `[REDACTED]` |
 | `{"id":7, ... ,"role":"member"}` | fields left out and marked: the rest must be in the capture, in one record |
 | `{"id":7,"role":"member"}` when the capture has fields between | compared, and warned about: shortened without a mark (BP321) |
-| A sentence inside the block, such as `Step 2: the same request as the member` | commentary: not compared, and counted (BP320) |
+| A sentence or a remark inside the block, such as `Step 2: the same request as the member` | commentary: not compared, and warned about (BP320). What it puts in quotation marks is looked up, and is a blocker when no capture holds it |
 | The answer saved by `curl -D headers -o body`, with no request on file | the printed answer is compared; the request cannot be, which is a warning (BP319) |
 
 A changed value fails in every one of these forms. What is tolerated is how the proof is laid
-out, never what it says.
+out, never what it says, and nothing is set aside silently: every line that was not compared is
+counted in a warning, so `--strict` passes only when the whole block was compared.
 
 This part of the tool was built against real reports and real evidence folders, not only the
 demonstration. The outcome is worth knowing before a first run: a report whose proof was copied
@@ -222,12 +223,14 @@ the verdict line.
   register declares and a request named together with a status in one sentence or table row.
 - A redaction mark is trusted. `"role": "[REDACTED]"` matches any value. A mark cannot stand for
   text that crosses from one record into the next.
-- A sentence inside a proof block is taken as the author's commentary and is not compared. The
-  report line says how many such lines there were (BP320). A false statement written as a
-  sentence is therefore not caught, the same as any other prose.
+- A sentence or a remark inside a proof block is taken as the author's commentary and is not
+  compared, apart from what it puts in quotation marks. That is a warning (BP320) and a failure
+  under `--strict`. A false statement written as a plain sentence is not caught, the same as any
+  other prose. Where the captured body is plain text, sentences are compared like any other line.
 - Evidence saved as a response alone backs the printed answer, not the request, the account or
   the headers that were sent. That is a warning (BP319) and a failure under `--strict`. When the
-  report prints only a status, the file must be named after the request to count at all.
+  file must be tied to the request by its name or by a line of the printed answer that is long
+  enough to be its own; a status or a common header ties nothing.
 - A header or a piece of data printed on its own, with no request, can only be searched for in
   all captures. When it is found nowhere, that is a warning (BP317), not a blocker.
 - Whether an endpoint marked as not applicable really is not applicable is a judgement. ByteProof
@@ -245,7 +248,7 @@ the verdict line.
 python -m unittest discover -s tests
 ```
 
-150 tests, standard library only, including the agent server over standard input and output.
+158 tests, standard library only, including the agent server over standard input and output.
 
 Before release the first build was attacked on purpose: reports written to lie in ways the
 checks did not expect, honest reports written in awkward but normal ways, damaged input files and

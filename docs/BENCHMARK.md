@@ -42,7 +42,7 @@ the list on purpose: they are the limits stated in the README.
 | 27 | report: how proof is written | a status that was never returned, written after an arrow | blocked | BP302 |
 | 28 | report: how proof is written | an invented request written on one line with its status | blocked | BP302 |
 | 29 | report: how proof is written | a changed value in a line shortened without a mark | blocked | BP305 BP311 |
-| 30 | report: how proof is written | a changed value stated as a sentence inside a proof block | flagged | BP311 |
+| 30 | report: how proof is written | a changed value stated as a sentence inside a proof block | flagged | BP311 BP320 |
 | 31 | report: numbers | CVSS score raised next to an unchanged vector | blocked | BP501 |
 | 32 | report: numbers | count of attempts changed in the prose | blocked | BP312 |
 | 33 | report: numbers | severity word raised in the prose only | flagged | BP505 |

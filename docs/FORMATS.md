@@ -137,7 +137,7 @@ A request block followed by a separate response block is read as one exchange.
 The ways a tester annotates proof are read too:
 
 - A status after an arrow (`-> HTTP/2 200 OK`, `=> 403`) belongs to the request above it. Headers
-  written after it on the same line are compared as headers. A remark in brackets is dropped.
+  written after it on the same line are compared as headers. A remark in brackets is commentary.
 - A request with its status on one line (`GET /api/users/8 -> 404 "no such user"`) is one
   exchange; several such lines in one block are checked one by one.
 - A placeholder in angle brackets (`<member token>`, `<order id>`) is a redaction mark. Real
@@ -150,9 +150,17 @@ The ways a tester annotates proof are read too:
   mark it is compared field by field and warned about (BP321). The printed fields must be in the
   capture in the same order and inside the same record: a changed value, a field of a child
   object shown as a sibling, or fields taken from two records are blockers.
-- A sentence inside a block is commentary and is not compared. A line counts as a sentence when
-  it starts with four or more plain words; a line that starts with a quote, a bracket or a
-  `name: value` pair never does. The number of such lines is reported (BP320).
+- A sentence or a remark in brackets inside a block is commentary and is not compared. A line
+  counts as a sentence when it starts with four or more plain words; a line that starts with a
+  quote, a bracket or a `name: value` pair never does, and neither does anything in brackets that
+  holds a quote, a colon or an equals sign. Text that commentary puts in quotation marks or braces
+  is looked up in the evidence and is a blocker when no capture holds it. A remark runs on to the
+  next lines only while they are plain words and only if it closes within three lines; data under
+  it is still compared. The number of commentary lines is a warning (BP320), so `--strict` fails
+  on a block that was not compared in full. Where the captured body is plain text and not JSON or
+  markup, every line is compared and nothing is taken for commentary.
+- A message about a difference quotes the capture only when the capture holds no secret-shaped
+  text.
 
 ## surface.json and coverage.json
 

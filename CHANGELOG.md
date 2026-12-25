@@ -26,12 +26,14 @@ First release.
   captures; an agent cannot accept, withdraw, waive or overwrite a person's record.
 - Output as text, Markdown, JSON, SARIF and a self-contained HTML page.
 - Proof as it is written in practice: a status after an arrow, a request with its status on one
-  line, placeholders in angle brackets, remarks in brackets, commentary inside a block (counted,
-  BP320), JSON lines with fields left out (BP321 when unmarked), JSON carried inside a string.
+  line, placeholders in angle brackets, remarks in brackets, commentary inside a block (a
+  warning, BP320; what it quotes must be in the evidence), JSON lines with fields left out
+  (BP321 when unmarked), JSON carried inside a string. No line is set aside without being counted.
 - Evidence saved as a response alone (`x.resp_headers` with `x.resp_body`, as curl writes with
-  `-D` and `-o`) is read as one response and can back a printed answer, with a warning (BP319).
+  `-D` and `-o`) is read as one response and can back a printed answer, with a warning (BP319),
+  when its name or a line of the answer ties it to the request.
 - Captures at paths longer than 260 characters are read on Windows.
 - Input that cannot be read gives NOT CHECKED, never a FAIL with no blocker.
 - `byteproof bench`: a fabrication benchmark of 76 planted false statements
   (64 blocked, 9 flagged with a warning, 3 known limits missed).
-- 71 rules, 150 tests.
+- 71 rules, 158 tests.

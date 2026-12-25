@@ -54,40 +54,72 @@ def _placeholders(line):
     return _ANGLE.sub(swap, line)
 
 
+def _plain_words(line):
+    """True for a line that carries no data: no quote, bracket, name and value, request or status."""
+    s = line.strip()
+    return bool(s) and not re.search(r'["{}\[\]<>=]|\bHTTP/\d|^\s*[A-Z]{3,10}\s+/|^[\w-]+:\s', s) and not _ARROW.match(line)
+
+
 def house_style(text):
     """Rewrite the ways a person annotates printed proof into plain HTTP.
 
-    Returns (text, origin): origin[n] is the line of the given text that line
-    n of the result came from, both counted from 0.
+    Returns (text, origin, remarks): origin[n] is the line of the given text
+    that line n of the result came from, both counted from 0; remarks is a
+    list of (line, text) for every remark in brackets that was taken out, so
+    that the caller can report it. Nothing is dropped without being returned.
 
     'GET /a -> 404 "not found"' becomes a request line, a status line and a
     body line; '-> HTTP/2 200 OK  (empty body)' becomes a status line; a note
     after a request line is dropped; a placeholder in angle brackets becomes a
     redaction mark.
     """
-    out, origin = [], []
+    out, origin, remarks = [], [], []
+    lines = text.split("\n")
 
     def emit(line, n):
         out.append(line)
         origin.append(n)
 
-    remark = 0                                       # depth of a remark in brackets that runs over lines
-    for n, line in enumerate(text.split("\n")):
-        if remark:
-            remark += line.count("(") - line.count(")")
-            remark = max(remark, 0) if line.strip() else 0
+    def take_remark(data, remark, n):
+        """A remark after data on line n. Returns the number of following lines that belong to it."""
+        depth = remark.count("(") + 1 - remark.count(")")
+        more = 0
+        if depth > 0:
+            # It runs on only over lines of plain words, and only if it closes within three lines.
+            for k in range(1, 4):
+                if n + k >= len(lines) or not _plain_words(lines[n + k].replace(")", "").replace("(", "")):
+                    more = 0
+                    break
+                depth += lines[n + k].count("(") - lines[n + k].count(")")
+                more = k
+                if depth <= 0:
+                    break
+            else:
+                more = 0
+            if depth > 0:
+                more = 0
+        remarks.append((n, " ".join([remark.strip()] + [l.strip() for l in lines[n + 1:n + 1 + more]])))
+        return more
+
+    skip = 0
+    for n, line in enumerate(lines):
+        if skip:
+            skip -= 1
             continue
         noted = _REMARK_AFTER_DATA.match(line)
         if noted:                                    # {"ok":true}   (the record was saved; ...
             line = noted.group(1)
-            remark = max(noted.group(2).count("(") + 1 - noted.group(2).count(")"), 0)
+            skip = take_remark(line, noted.group(2), n)
         arrow = _ARROW.match(line)
         if arrow:
             before, status, rest = arrow.group(1), arrow.group(2), _REASON.sub("", arrow.group(3), 1).strip()
             noted = _REMARK_AFTER_DATA.match(rest)
             if noted:                                # -> 200 {"ok":true}   (the same answer as before; ...
                 rest = noted.group(1)
-                remark = max(noted.group(2).count("(") + 1 - noted.group(2).count(")"), 0)
+                skip = take_remark(rest, noted.group(2), n)
+            elif rest.startswith("(") and rest.endswith(")") and rest.count("(") == rest.count(")"):
+                remarks.append((n, rest[1:-1]))      # -> 200 OK  (empty body)
+                rest = ""
             request = _REQUESTISH.match(before)
             if request:
                 if out and out[-1].strip():
@@ -105,27 +137,40 @@ def house_style(text):
             continue
         noted = _NOTED_REQUEST.match(line)
         if noted:
+            remarks.append((n, line[len(noted.group(1)):].strip()))
             line = noted.group(1)
         emit(_placeholders(line), n)
-    return "\n".join(out), origin
+    return "\n".join(out), origin, remarks
 
 
 _WORD = re.compile(r"(?<![\w/\\.@=:\"'-])[A-Za-z][a-z'\u2019-]*(?![\w/\\@=\"'(])")
 
 
+_QUOTED = re.compile(r'"((?:[^"\\]|\\.){3,})"|(?<![A-Za-z])\'((?:[^\'\\]|\\.){3,})\'(?![A-Za-z])|(\{[^{}]{3,}\})')
+
+
 def is_narration(line):
-    """True for a line that reads as the author's sentence and not as captured data."""
+    """True for a line that reads as the author's sentence and not as captured data.
+
+    A line that starts with a quote, a bracket or a name and value is never a
+    sentence. What a sentence quotes is still data: see quoted_in().
+    """
     s = line.strip()
-    if not s or s[0] in "{[<\"" or re.match(r"^[\w.-]+\s*[=:]\s*\S+$", s):
+    if s.startswith("(") and s.endswith(")") and s.count("(") == s.count(")"):
+        s = s[1:-1].strip()                # a remark in brackets is judged by what it says
+        if s and not re.search(r'["{}\[\]<>=:]', s):
+            return True
+    if not s or s[0] in "{[<\"'" or re.match(r"^[\w.-]+\s*[=:]\s*\S+$", s):
         return False
-    if s.startswith("(") and s.endswith(")"):
-        return True                        # a remark in brackets
-    # Judge the part before the first quoted or bracketed value: 'The owner then renamed group 23 to "x"'
-    # is a sentence, whatever is quoted inside it.
     lead = re.split(r"[{\[<\"]", s, 1)[0]
     words = _WORD.findall(lead)
     letters = sum(c.isalpha() or c == " " for c in lead)
     return len(words) >= 4 and letters * 10 >= len(lead) * 7
+
+
+def quoted_in(line):
+    """The pieces of data a sentence quotes: text in quotation marks and anything in braces."""
+    return [next(g for g in m.groups() if g) for m in _QUOTED.finditer(line)]
 
 
 _FIELD_SPLIT = re.compile(r',(?=\s*"[^"\\]{1,80}"\s*:)')

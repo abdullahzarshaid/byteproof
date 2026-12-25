@@ -427,7 +427,7 @@ def _is_identity(name):
     return low in _IDENTITY or low.startswith("x-")
 
 
-def _proofs(document, finding_ids=(), unread=None):
+def _proofs(document, finding_ids=(), unread=None, remarks=None):
     """Return [(block, exchange, finding id)] for every request or response printed as proof.
 
     The finding id is the last one named in the prose before the block, or
@@ -446,7 +446,9 @@ def _proofs(document, finding_ids=(), unread=None):
                 if named:
                     current = named[-1]
             continue
-        styled, origin = match.house_style(block.text)
+        styled, origin, taken = match.house_style(block.text)
+        if remarks is not None:
+            remarks.extend((block, line + 1, text) for line, text in taken)
         parsed = http.parse_text(styled, loose=True)
         for ex in parsed:                            # line numbers back to the lines of the block as printed
             for name in ("line", "req_body_line", "resp_body_line"):
@@ -479,7 +481,7 @@ def _reads_as_data(line):
 
 
 def _differences(written, captured, check_body, all_bodies, wrapped=False, complete=False, narration=None,
-                 response_only=False):
+                 response_only=False, matched=None):
     """List what a printed exchange states that a captured one does not show.
 
     Each item is (rule, message, line), where line is the line of the printed
@@ -513,19 +515,29 @@ def _differences(written, captured, check_body, all_bodies, wrapped=False, compl
                 # A header that wrapped on the page continues on a line that reads as body text.
                 hay = hay + "\n" + "\n".join("%s: %s" % h for h in captured.req_headers + captured.resp_headers)
             squashed = match.squash_w(hay)
+            # A sentence is taken for commentary only where the captured body is structured data. In a
+            # body of plain text a sentence may be the answer itself, so there every line is compared.
+            structured = not hay.strip() or hay.lstrip()[:1] in "{[<"
             frags = [(o, f) for o, f in match.body_fragments(text) if check_body is True or _reads_as_data(f)]
             for n, (offset, frag) in enumerate(frags):
                 hit = match.fragment_in(frag, squashed)
                 if hit is True:
+                    if matched is not None and label == "response":
+                        matched.append(frag)
                     continue
-                if hit is False and "\\" in frag + squashed:
-                    # JSON carried inside a JSON string is often printed without its backslashes.
+                if hit is False and "\\" in squashed and re.search(r':\s*"\s*[{\[]', frag):
+                    # JSON carried inside a JSON string is often printed without its backslashes. Only where
+                    # the printed line shows the field and the opening quote of that string.
                     plain = lambda t: t.replace('\\"', '"').replace("\\\\", "\\")
                     if match.fragment_in(plain(frag), plain(squashed)) is True:
                         continue
-                if match.is_narration(frag):
-                    # The author's own sentence inside the block: not captured text, so not compared.
-                    if narration is not None:
+                if structured and match.is_narration(frag):
+                    # The author's own sentence inside the block is not captured text. What it quotes is.
+                    absent = [q for q in match.quoted_in(frag) if match.fragment_in(q, all_bodies()) is not True]
+                    if absent:
+                        diffs.append(("BP305", "%s body line %r quotes %r, which no capture holds" % (
+                            label, frag[:80], absent[0][:60]), start + offset if start else 0))
+                    elif narration is not None:
                         narration.append(frag)
                     continue
                 if hit == "cut":
@@ -548,7 +560,12 @@ def _differences(written, captured, check_body, all_bodies, wrapped=False, compl
                         label, frag[:80]), start + offset if start else 0))
                 else:
                     near = None if elsewhere else match.first_difference(frag, squashed)
-                    hint = "" if not near else "; after %r the report has %r and the capture has %r" % near
+                    hint = ""
+                    if near and not match.find_secrets(hay):
+                        hint = "; after %r the report has %r and the capture has %r" % near
+                    elif near:
+                        # The capture holds secret-shaped text, so none of it is quoted here.
+                        hint = "; after %r the report has %r and the capture differs" % near[:2]
                     diffs.append(("BP306" if elsewhere else "BP305", "%s body line %r%s" % (label, frag[:80], hint),
                                   start + offset if start else 0))
     return diffs
@@ -564,7 +581,8 @@ def check_report(ctx):
     doc = ctx.document
     register = {str(f.get("id")): f for f in (ctx.findings or []) if f.get("id")}
     unread = []
-    proofs = _proofs(doc, list(register), unread)
+    remarks = []
+    proofs = _proofs(doc, list(register), unread, remarks)
     cache, narrated = {}, []
     stats.update(response_only=0, narration=0)
     wrapped = doc.format == "pdf"
@@ -608,20 +626,31 @@ def check_report(ctx):
                     words = [w for w in re.split(r"[^a-z0-9]+", written.path.lower())
                              if len(w) >= 3 and w not in ("api", "rest", "http", "https", "www")]
                     named = lambda e: -sum(w in e.source.lower() for w in words)   # the file name often says which request it was
-                    fit = sorted(((_differences(written, e, check_body, all_bodies, wrapped, response_only=True), e)
-                                  for e in lone if e.status == written.status),
-                                 key=lambda pair: (sum(1 for d in pair[0] if d[0] in _HARD), len(pair[0]), named(pair[1])))
-                    agree = [pair for pair in fit if not any(d[0] in _HARD for d in pair[0])]
-                    if not (written.resp_headers or written.resp_body.strip()):
-                        # Only a status is printed: any response with that status would agree, so the
-                        # file has to be named after the request for it to count.
-                        agree = [pair for pair in agree if named(pair[1]) < 0]
+                    fit, agree = [], []
+                    for e in lone:
+                        if e.status != written.status:
+                            continue
+                        same = []
+                        found = _differences(written, e, check_body, all_bodies, wrapped, response_only=True, matched=same)
+                        fit.append((found, e))
+                        # Something has to tie the file to this request: its name, or a line of the
+                        # printed answer that is long enough to be its own. A status, a common header
+                        # or the author's commentary would agree with any response.
+                        tied = named(e) < 0 or any(len(match.squash_w(f)) >= 20 for f in same)
+                        if tied and all(d[0] == "BP321" for d in found):
+                            agree.append((found, e))
+                    fit.sort(key=lambda pair: (sum(1 for d in pair[0] if d[0] in _HARD), len(pair[0]), named(pair[1])))
+                    agree.sort(key=lambda pair: (len(pair[0]), named(pair[1])))
                     if agree:
                         stats["response_only"] += 1
-                        _differences(written, agree[0][1], check_body, all_bodies, wrapped, narration=narrated, response_only=True)
+                        left, best = agree[0]
+                        _differences(written, best, check_body, all_bodies, wrapped, narration=narrated, response_only=True)
                         out.append(Result("BP319", subject, "The printed response agrees with %s%s. No capture records the request." % (
-                            agree[0][1].label(), "" if len(agree) == 1 else " and %d other response(s)" % (len(agree) - 1)),
+                            best.label(), "" if len(agree) == 1 else " and %d other response(s)" % (len(agree) - 1)),
                             where=where))
+                        for rule, message, line in left:
+                            out.append(Result(rule, subject, "%s (compared with %s)" % (message, best.label()),
+                                              where="%s, %s" % (ctx.report_name, _where(block, written, line))))
                         continue
                 near = sorted({"%s %s" % (e.method, e.target) for e in ctx.index.exchanges
                                if e.path == written.path and e.method})[:2]
@@ -710,6 +739,14 @@ def check_report(ctx):
                 out.append(Result(rule, subject, "%s (closest capture %s)" % (message, best.label()),
                                   where="%s, %s" % (ctx.report_name, _where(block, written, line))))
 
+    for block, line, text in remarks:
+        # A remark taken out of a proof block is commentary too. It is counted, and what it quotes is checked.
+        absent = [q for q in match.quoted_in(text) if match.fragment_in(q, all_bodies()) is not True]
+        if absent:
+            out.append(Result("BP305", "remark in a proof block", "The remark %r quotes %r, which no capture holds." % (
+                text[:80], absent[0][:60]), where="%s, %s" % (ctx.report_name, block.where)))
+        else:
+            narrated.append(text)
     if narrated:
         stats["narration"] = len(narrated)
         out.append(Result("BP320", "%d line(s)" % len(narrated), "For example %r." % narrated[0][:70], where=ctx.report_name))
