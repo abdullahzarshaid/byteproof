@@ -480,6 +480,51 @@ def _reads_as_data(line):
     return bool(line) and (line[0] in "{[<\"'" or line[-1] in "{}[],;>" or '":' in line or "=" in line and " " not in line)
 
 
+_STRUCTURED = re.compile(r'\s*(?:[{\[]\s*(?:["{\[\]}0-9tfn-]|$)|<[A-Za-z!?/])')
+_STRING_FIELD = re.compile(r'"[^"\\]{1,80}"\s*:\s*"\s*(?=[{\[])')
+
+
+def _unescaped(frag, squashed):
+    """A printed line that shows JSON carried inside a JSON string, without its backslashes.
+
+    Returns the capture with that one string unescaped, or None when the line
+    does not show the field the string belongs to or the capture has no such
+    field. Redaction marks do not count as showing it.
+    """
+    shown = _STRING_FIELD.search(match.MARK_BODY.sub("", frag))
+    key = match.squash_w(shown.group(0)) if shown else ""
+    at = squashed.find(key) if key else -1
+    if at == -1:
+        return None
+    start = end = at + len(key)
+    while end < len(squashed) and squashed[end] != '"':
+        end += 2 if squashed[end] == "\\" else 1
+    return squashed[:start] + squashed[start:end].replace('\\"', '"').replace("\\\\", "\\") + squashed[end:]
+
+
+def _held(piece, hay):
+    """Is a quoted piece in a body? A few words lifted out of a longer message count; a number cut short does not."""
+    hit = match.fragment_in(piece, hay)
+    return hit is True or (hit == "cut" and not re.search(r"\d", piece))
+
+
+def _quoted_check(text, own, all_bodies):
+    """What commentary puts in quotation marks is data: (rule, piece, what is wrong) for the first that fails, or None."""
+    for piece in match.quoted_in(text):
+        if own and _held(piece, own):
+            continue
+        if _held(piece, all_bodies()):
+            return "BP306", piece, "which is in another capture and not in the one compared"
+        return "BP305", piece, "which no capture holds"
+    return None
+
+
+def _own_text(frag):
+    """True for a matched line that is long and specific enough to belong to one answer."""
+    literal = match.squash_w(match.MARK_BODY.sub("", frag).replace("...", ""))
+    return len(literal) >= 20 and bool(re.search(r':"[^"]{3,}"|\d{2,}|^[^{\["]', literal))
+
+
 def _differences(written, captured, check_body, all_bodies, wrapped=False, complete=False, narration=None,
                  response_only=False, matched=None):
     """List what a printed exchange states that a captured one does not show.
@@ -511,13 +556,14 @@ def _differences(written, captured, check_body, all_bodies, wrapped=False, compl
                                         ("response", written.resp_body, written.resp_body_line, captured.resp_body)):
             if response_only and label == "request":
                 continue
+            # A sentence can be told from the data where the captured body is JSON or markup, or is
+            # empty. In a body of plain text a sentence may be the answer itself, so there every line
+            # is compared.
+            structured = not hay.strip() or bool(_STRUCTURED.match(hay))
             if wrapped:
                 # A header that wrapped on the page continues on a line that reads as body text.
                 hay = hay + "\n" + "\n".join("%s: %s" % h for h in captured.req_headers + captured.resp_headers)
             squashed = match.squash_w(hay)
-            # A sentence is taken for commentary only where the captured body is structured data. In a
-            # body of plain text a sentence may be the answer itself, so there every line is compared.
-            structured = not hay.strip() or hay.lstrip()[:1] in "{[<"
             frags = [(o, f) for o, f in match.body_fragments(text) if check_body is True or _reads_as_data(f)]
             for n, (offset, frag) in enumerate(frags):
                 hit = match.fragment_in(frag, squashed)
@@ -525,18 +571,18 @@ def _differences(written, captured, check_body, all_bodies, wrapped=False, compl
                     if matched is not None and label == "response":
                         matched.append(frag)
                     continue
-                if hit is False and "\\" in squashed and re.search(r':\s*"\s*[{\[]', frag):
+                if hit is False and "\\" in squashed:
                     # JSON carried inside a JSON string is often printed without its backslashes. Only where
-                    # the printed line shows the field and the opening quote of that string.
-                    plain = lambda t: t.replace('\\"', '"').replace("\\\\", "\\")
-                    if match.fragment_in(plain(frag), plain(squashed)) is True:
+                    # the printed line shows the field that string belongs to, and only for that string.
+                    opened = _unescaped(frag, squashed)
+                    if opened and match.fragment_in(frag.replace('\\"', '"').replace("\\\\", "\\"), opened) is True:
                         continue
                 if structured and match.is_narration(frag):
                     # The author's own sentence inside the block is not captured text. What it quotes is.
-                    absent = [q for q in match.quoted_in(frag) if match.fragment_in(q, all_bodies()) is not True]
-                    if absent:
-                        diffs.append(("BP305", "%s body line %r quotes %r, which no capture holds" % (
-                            label, frag[:80], absent[0][:60]), start + offset if start else 0))
+                    bad = _quoted_check(frag, squashed, all_bodies)
+                    if bad:
+                        diffs.append((bad[0], "%s body line %r quotes %r, %s" % (label, frag[:80], bad[1][:60], bad[2]),
+                                      start + offset if start else 0))
                     elif narration is not None:
                         narration.append(frag)
                     continue
@@ -560,12 +606,8 @@ def _differences(written, captured, check_body, all_bodies, wrapped=False, compl
                         label, frag[:80]), start + offset if start else 0))
                 else:
                     near = None if elsewhere else match.first_difference(frag, squashed)
-                    hint = ""
-                    if near and not match.find_secrets(hay):
-                        hint = "; after %r the report has %r and the capture has %r" % near
-                    elif near:
-                        # The capture holds secret-shaped text, so none of it is quoted here.
-                        hint = "; after %r the report has %r and the capture differs" % near[:2]
+                    # Only the report's own words are quoted: text of the capture is never put in a message.
+                    hint = "" if not near else "; after %r the report has %r, and the capture differs there" % near
                     diffs.append(("BP306" if elsewhere else "BP305", "%s body line %r%s" % (label, frag[:80], hint),
                                   start + offset if start else 0))
     return diffs
@@ -583,7 +625,7 @@ def check_report(ctx):
     unread = []
     remarks = []
     proofs = _proofs(doc, list(register), unread, remarks)
-    cache, narrated = {}, []
+    cache, narrated, settled = {}, [], []
     stats.update(response_only=0, narration=0)
     wrapped = doc.format == "pdf"
     position = {id(b): n for n, b in enumerate(doc.blocks)}
@@ -636,7 +678,7 @@ def check_report(ctx):
                         # Something has to tie the file to this request: its name, or a line of the
                         # printed answer that is long enough to be its own. A status, a common header
                         # or the author's commentary would agree with any response.
-                        tied = named(e) < 0 or any(len(match.squash_w(f)) >= 20 for f in same)
+                        tied = named(e) < 0 or any(_own_text(f) for f in same)
                         if tied and all(d[0] == "BP321" for d in found):
                             agree.append((found, e))
                     fit.sort(key=lambda pair: (sum(1 for d in pair[0] if d[0] in _HARD), len(pair[0]), named(pair[1])))
@@ -644,6 +686,7 @@ def check_report(ctx):
                     if agree:
                         stats["response_only"] += 1
                         left, best = agree[0]
+                        settled.append((id(block), written.line, best))
                         _differences(written, best, check_body, all_bodies, wrapped, narration=narrated, response_only=True)
                         out.append(Result("BP319", subject, "The printed response agrees with %s%s. No capture records the request." % (
                             best.label(), "" if len(agree) == 1 else " and %d other response(s)" % (len(agree) - 1)),
@@ -694,6 +737,7 @@ def check_report(ctx):
             scored = sorted(((_differences(written, e, check_body, all_bodies, wrapped, complete), e) for e in pool),
                             key=lambda pair: (sum(1 for d in pair[0] if d[0] in _HARD), len(pair[0])))
             diffs, best = scored[0]
+            settled.append((id(block), written.line, best))
             _differences(written, best, check_body, all_bodies, wrapped, complete, narration=narrated)
             shown = [v for k, v in written.req_headers if k.lower() in ("authorization", "cookie", "x-api-key")
                      and not match.MARK_BODY.search(v)]
@@ -735,16 +779,21 @@ def check_report(ctx):
             scored = sorted(((_differences(written, e, check_body, all_bodies, wrapped), e) for e in pool),
                             key=lambda pair: (sum(1 for d in pair[0] if d[0] in _HARD), len(pair[0])))
             diffs, best = scored[0]
+            settled.append((id(block), written.line, best))
+            _differences(written, best, check_body, all_bodies, wrapped, narration=narrated)
             for rule, message, line in diffs:
                 out.append(Result(rule, subject, "%s (closest capture %s)" % (message, best.label()),
                                   where="%s, %s" % (ctx.report_name, _where(block, written, line))))
 
     for block, line, text in remarks:
-        # A remark taken out of a proof block is commentary too. It is counted, and what it quotes is checked.
-        absent = [q for q in match.quoted_in(text) if match.fragment_in(q, all_bodies()) is not True]
-        if absent:
-            out.append(Result("BP305", "remark in a proof block", "The remark %r quotes %r, which no capture holds." % (
-                text[:80], absent[0][:60]), where="%s, %s" % (ctx.report_name, block.where)))
+        # A remark taken off a line of proof is commentary too. It is counted, and what it quotes is
+        # looked up in the capture its exchange was compared with.
+        at = [capture for b, start, capture in settled if b == id(block) and start <= line]
+        own = match.squash_w(at[-1].req_body + "\n" + at[-1].resp_body) if at else ""
+        bad = _quoted_check(text, own, all_bodies)
+        if bad:
+            out.append(Result(bad[0], "remark in a proof block", "The remark %r quotes %r, %s." % (text[:80], bad[1][:60], bad[2]),
+                              where="%s, %s" % (ctx.report_name, block.where)))
         else:
             narrated.append(text)
     if narrated:

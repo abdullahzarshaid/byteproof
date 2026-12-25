@@ -36,4 +36,4 @@ First release.
 - Input that cannot be read gives NOT CHECKED, never a FAIL with no blocker.
 - `byteproof bench`: a fabrication benchmark of 76 planted false statements
   (64 blocked, 9 flagged with a warning, 3 known limits missed).
-- 71 rules, 158 tests.
+- 71 rules, 166 tests.

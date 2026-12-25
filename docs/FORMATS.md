@@ -151,16 +151,25 @@ The ways a tester annotates proof are read too:
   capture in the same order and inside the same record: a changed value, a field of a child
   object shown as a sibling, or fields taken from two records are blockers.
 - A sentence or a remark in brackets inside a block is commentary and is not compared. A line
-  counts as a sentence when it starts with four or more plain words; a line that starts with a
-  quote, a bracket or a `name: value` pair never does, and neither does anything in brackets that
-  holds a quote, a colon or an equals sign. Text that commentary puts in quotation marks or braces
-  is looked up in the evidence and is a blocker when no capture holds it. A remark runs on to the
-  next lines only while they are plain words and only if it closes within three lines; data under
-  it is still compared. The number of commentary lines is a warning (BP320), so `--strict` fails
-  on a block that was not compared in full. Where the captured body is plain text and not JSON or
-  markup, every line is compared and nothing is taken for commentary.
-- A message about a difference quotes the capture only when the capture holds no secret-shaped
-  text.
+  counts as a sentence when it starts with four or more plain words. A line that starts with a
+  quote, a bracket or a `name: value` pair never does, and neither does one that holds a
+  `"name":` pair or a quotation mark that does not close.
+- A remark is taken off a line only when it reads as commentary and nothing follows its closing
+  bracket. A remark that holds a name and a value, runs on over lines of data or does not close
+  within three lines stays in the block and is compared like any other line.
+- Text that commentary puts in quotation marks or braces is data. It is looked up in the capture
+  the exchange was compared with: found there, it is accepted; found only in another capture, it
+  is a warning (BP306); found nowhere, it is a blocker (BP305). Typographic quotation marks are
+  read as plain ones.
+- The number of commentary lines is a warning (BP320), so `--strict` fails on a block that was
+  not compared in full.
+- Commentary is recognised only where the captured body is JSON or markup, or is empty. Where it
+  is plain text, a sentence may be the answer itself, so every printed line is compared.
+- A request written on one line with a note and a body, `POST /a HTTP/1.1   (as the member)
+  {"id":7}`, is read as the request, the note and the request body.
+- A message about a body line that differs quotes the report's own words only. Body text that
+  only a capture holds is not copied into a result. A header value from a capture is shown with
+  secret-shaped text masked.
 
 ## surface.json and coverage.json
 

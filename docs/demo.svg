@@ -18,8 +18,8 @@
 <text x="22" y="322">         at report.md, line 27</text>
 <text x="22" y="342" fill="#ffa94d">  BP305  Body text printed in the report is not in the evidence</text>
 <text x="22" y="362">         GET /api/notes/1041: response body line &#x27;&quot;owner_email&quot;: &quot;user.a@example.test&quot;,&#x27;; after</text>
-<text x="22" y="382">         &#x27;&quot;owner_&#x27; the report has &#x27;email&quot;:&quot;user.a@example.test&quot;&#x27; and the capture has</text>
-<text x="22" y="402">         &#x27;id&quot;:17,&quot;title&quot;:&quot;Payroll note&#x27; (compared with evidence/02-member-reads-note.txt #1)</text>
+<text x="22" y="382">         &#x27;&quot;owner_&#x27; the report has &#x27;email&quot;:&quot;user.a@example.test&quot;&#x27;, and the capture differs there</text>
+<text x="22" y="402">         (compared with evidence/02-member-reads-note.txt #1)</text>
 <text x="22" y="422">         at report.md, line 19</text>
 <text x="22" y="442"></text>
 <text x="22" y="462">Checked      report, secrets</text>

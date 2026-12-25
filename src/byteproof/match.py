@@ -60,18 +60,33 @@ def _plain_words(line):
     return bool(s) and not re.search(r'["{}\[\]<>=]|\bHTTP/\d|^\s*[A-Z]{3,10}\s+/|^[\w-]+:\s', s) and not _ARROW.match(line)
 
 
+def _closes(text):
+    """Index just past the bracket that closes a remark whose opening bracket was already read, or -1."""
+    depth = 1
+    for i, c in enumerate(text):
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+    return -1
+
+
 def house_style(text):
     """Rewrite the ways a person annotates printed proof into plain HTTP.
 
     Returns (text, origin, remarks): origin[n] is the line of the given text
     that line n of the result came from, both counted from 0; remarks is a
     list of (line, text) for every remark in brackets that was taken out, so
-    that the caller can report it. Nothing is dropped without being returned.
+    that the caller can report it. Nothing is dropped without being returned,
+    and a remark is taken out only when it reads as commentary: one that holds
+    a name and a value, runs on over data or has text after its closing
+    bracket stays where it is and is compared like any other line.
 
     'GET /a -> 404 "not found"' becomes a request line, a status line and a
-    body line; '-> HTTP/2 200 OK  (empty body)' becomes a status line; a note
-    after a request line is dropped; a placeholder in angle brackets becomes a
-    redaction mark.
+    body line; '-> HTTP/2 200 OK  (empty body)' becomes a status line; a
+    placeholder in angle brackets becomes a redaction mark.
     """
     out, origin, remarks = [], [], []
     lines = text.split("\n")
@@ -80,46 +95,55 @@ def house_style(text):
         out.append(line)
         origin.append(n)
 
-    def take_remark(data, remark, n):
-        """A remark after data on line n. Returns the number of following lines that belong to it."""
-        depth = remark.count("(") + 1 - remark.count(")")
-        more = 0
-        if depth > 0:
-            # It runs on only over lines of plain words, and only if it closes within three lines.
-            for k in range(1, 4):
-                if n + k >= len(lines) or not _plain_words(lines[n + k].replace(")", "").replace("(", "")):
-                    more = 0
-                    break
-                depth += lines[n + k].count("(") - lines[n + k].count(")")
-                more = k
-                if depth <= 0:
-                    break
-            else:
-                more = 0
-            if depth > 0:
-                more = 0
-        remarks.append((n, " ".join([remark.strip()] + [l.strip() for l in lines[n + 1:n + 1 + more]])))
-        return more
+    def remark_at(rest, n):
+        """A remark on line n, read from just after its opening bracket: (following lines it uses, its text) or None."""
+        end = _closes(rest)
+        if end != -1:
+            if rest[end:].strip():
+                return None
+            said, more = rest[:end - 1], 0
+        else:
+            parts, depth, more = [rest.strip()], 1 + rest.count("(") - rest.count(")"), 0
+            while depth > 0:
+                more += 1
+                if more > 3 or n + more >= len(lines):
+                    return None
+                nxt = lines[n + more]
+                if not _plain_words(nxt.replace("(", "").replace(")", "")):
+                    return None
+                depth += nxt.count("(") - nxt.count(")")
+                parts.append(nxt.strip())
+            if not parts[-1].endswith(")"):
+                return None
+            said = " ".join(parts)[:-1]
+        return (more, said) if is_narration("(%s)" % said) else None
+
+    def split_remark(text, n):
+        """Data with a remark after it: (the data, lines to skip, a line to compare in place of the remark or None)."""
+        noted = _REMARK_AFTER_DATA.match(text)
+        if not noted:
+            return text, 0, None
+        got = remark_at(noted.group(2), n)
+        if got:                                      # {"ok":true}   (the record was saved; ...
+            remarks.append((n, got[1]))
+            return noted.group(1), got[0], None
+        # Not plain commentary: it gets a line of its own and is compared like any other.
+        return noted.group(1), 0, "(" + noted.group(2)
 
     skip = 0
     for n, line in enumerate(lines):
         if skip:
             skip -= 1
             continue
-        noted = _REMARK_AFTER_DATA.match(line)
-        if noted:                                    # {"ok":true}   (the record was saved; ...
-            line = noted.group(1)
-            skip = take_remark(line, noted.group(2), n)
+        line, skip, kept = split_remark(line, n)
         arrow = _ARROW.match(line)
         if arrow:
             before, status, rest = arrow.group(1), arrow.group(2), _REASON.sub("", arrow.group(3), 1).strip()
-            noted = _REMARK_AFTER_DATA.match(rest)
-            if noted:                                # -> 200 {"ok":true}   (the same answer as before; ...
-                rest = noted.group(1)
-                skip = take_remark(rest, noted.group(2), n)
-            elif rest.startswith("(") and rest.endswith(")") and rest.count("(") == rest.count(")"):
+            if rest.startswith("(") and _closes(rest[1:]) == len(rest) - 1 and is_narration(rest):
                 remarks.append((n, rest[1:-1]))      # -> 200 OK  (empty body)
                 rest = ""
+            elif kept is None:                       # -> 200 {"ok":true}   (the same answer as before; ...
+                rest, skip, kept = split_remark(rest, n)
             request = _REQUESTISH.match(before)
             if request:
                 if out and out[-1].strip():
@@ -131,36 +155,63 @@ def house_style(text):
             parts = [p for p in _HEADER_GAP.split(rest) if p.strip()] if rest else []
             while parts and _HEADERISH.match(parts[0]):
                 emit(_placeholders(parts.pop(0).strip()), n)       # headers written after the status, on its line
-            if parts:
+            if parts or kept:
                 emit("", n)
+            if parts:
                 emit(_placeholders("   ".join(parts)), n)
+            if kept:
+                emit(_placeholders(kept), n)
             continue
         noted = _NOTED_REQUEST.match(line)
-        if noted:
-            remarks.append((n, line[len(noted.group(1)):].strip()))
-            line = noted.group(1)
+        if noted:                                    # POST /a HTTP/1.1   (as the member)   {"id":7}
+            said = line[len(noted.group(1)):].strip()
+            end = _closes(said[1:]) if said.startswith("(") else -1
+            note, body = (said[1:end], said[end + 1:].strip()) if end != -1 else (said.lstrip("#[").rstrip("]").strip(), "")
+            emit(_placeholders(noted.group(1)), n)
+            if is_narration("(%s)" % note):
+                remarks.append((n, note))
+            else:
+                body = said                          # a note that holds data is compared as the body it sits in
+            if body:
+                emit("", n)
+                emit(_placeholders(body), n)
+            if kept:
+                emit(_placeholders(kept), n)
+            continue
         emit(_placeholders(line), n)
+        if kept:
+            emit(_placeholders(kept), n)
     return "\n".join(out), origin, remarks
 
 
 _WORD = re.compile(r"(?<![\w/\\.@=:\"'-])[A-Za-z][a-z'\u2019-]*(?![\w/\\@=\"'(])")
 
 
-_QUOTED = re.compile(r'"((?:[^"\\]|\\.){3,})"|(?<![A-Za-z])\'((?:[^\'\\]|\\.){3,})\'(?![A-Za-z])|(\{[^{}]{3,}\})')
+_QUOTED = re.compile(r'"((?:[^"\\]|\\.)+)"|(?<![A-Za-z0-9])\'((?:[^\'\\]|\\.)+)\'(?![A-Za-z0-9])|(\{[^{}]+\})')
+_PAIR = re.compile(r'"[^"]{1,80}"\s*:')
+_CURLY = {"\u201c": '"', "\u201d": '"', "\u201e": '"', "\u00ab": '"', "\u00bb": '"', "\u2018": "'", "\u2019": "'"}
+
+
+def _straight(text):
+    """Typographic quotation marks as plain ones, the way a word processor's are read."""
+    return "".join(_CURLY.get(c, c) for c in text)
 
 
 def is_narration(line):
     """True for a line that reads as the author's sentence and not as captured data.
 
     A line that starts with a quote, a bracket or a name and value is never a
-    sentence. What a sentence quotes is still data: see quoted_in().
+    sentence, and neither is one that holds a "name": pair or a quotation mark
+    that does not close. What a sentence quotes is still data: see quoted_in().
     """
-    s = line.strip()
+    s = _straight(line).strip()
     if s.startswith("(") and s.endswith(")") and s.count("(") == s.count(")"):
         s = s[1:-1].strip()                # a remark in brackets is judged by what it says
         if s and not re.search(r'["{}\[\]<>=:]', s):
             return True
     if not s or s[0] in "{[<\"'" or re.match(r"^[\w.-]+\s*[=:]\s*\S+$", s):
+        return False
+    if _PAIR.search(s) or s.count('"') % 2:
         return False
     lead = re.split(r"[{\[<\"]", s, 1)[0]
     words = _WORD.findall(lead)
@@ -169,8 +220,8 @@ def is_narration(line):
 
 
 def quoted_in(line):
-    """The pieces of data a sentence quotes: text in quotation marks and anything in braces."""
-    return [next(g for g in m.groups() if g) for m in _QUOTED.finditer(line)]
+    """The pieces of data a sentence quotes: text in quotation marks of any length, and anything in braces."""
+    return [next(g for g in m.groups() if g) for m in _QUOTED.finditer(_straight(line))]
 
 
 _FIELD_SPLIT = re.compile(r',(?=\s*"[^"\\]{1,80}"\s*:)')
@@ -348,8 +399,9 @@ def shortened(frag, hay):
 def first_difference(frag, hay):
     """Where a printed line stops agreeing with captured text: (last agreed text, what the report has next).
 
-    Returns (agreed, report side, capture side), or None when not even the
-    start of the line is in the capture.
+    Both are text of the report. Nothing that only the capture holds is
+    returned, so a message built from this cannot carry a value out of the
+    evidence. None when not even the start of the line is in the capture.
     """
     part = next((p for p in MARK_BODY.split(squash_w(frag)) if len(p) >= 4), "")
     if len(part) < 8:
@@ -363,9 +415,8 @@ def first_difference(frag, hay):
             high = mid - 1
     if low < 6 or low == len(part):
         return None
-    at = hay.find(part[:low]) + low
     show = lambda text: text.replace(BREAK, " ")
-    return show(part[max(0, low - 24):low]), show(part[low:low + 28]), show(hay[at:at + 28])
+    return show(part[max(0, low - 24):low]), show(part[low:low + 28])
 
 
 def _wild(text, marks, squash=False):

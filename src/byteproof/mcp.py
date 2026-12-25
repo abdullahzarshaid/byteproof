@@ -302,7 +302,7 @@ class Server:
             row["reason"] = str(a.get("reason") or "")[:500]
             note = "Saved as pending. Not applicable closes an endpoint without a test, so a person confirms it in coverage.json."
         _write_json(self.base / str(ctx.config.get("coverage", "coverage.json")), {"rows": rows + [row]})
-        out = {"recorded": True, "closed": row["disposition"] != "pending", "row": row}
+        out = {"recorded": True, "closed": row["disposition"] in checks.TERMINAL, "row": row}
         if note:
             out["note"] = note
         return out

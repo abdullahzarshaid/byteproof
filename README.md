@@ -63,7 +63,7 @@ A report is not a packet dump. ByteProof reads proof the way testers print it:
 | `Authorization: Bearer <member token>` | a redacted value, like `[REDACTED]` |
 | `{"id":7, ... ,"role":"member"}` | fields left out and marked: the rest must be in the capture, in one record |
 | `{"id":7,"role":"member"}` when the capture has fields between | compared, and warned about: shortened without a mark (BP321) |
-| A sentence or a remark inside the block, such as `Step 2: the same request as the member` | commentary: not compared, and warned about (BP320). What it puts in quotation marks is looked up, and is a blocker when no capture holds it |
+| A sentence or a remark inside the block, such as `Step 2: the same request as the member` | commentary: not compared, and warned about (BP320). What it puts in quotation marks is looked up in the capture: a blocker when no capture holds it, a warning when only another capture does |
 | The answer saved by `curl -D headers -o body`, with no request on file | the printed answer is compared; the request cannot be, which is a warning (BP319) |
 
 A changed value fails in every one of these forms. What is tolerated is how the proof is laid
@@ -228,7 +228,7 @@ the verdict line.
   under `--strict`. A false statement written as a plain sentence is not caught, the same as any
   other prose. Where the captured body is plain text, sentences are compared like any other line.
 - Evidence saved as a response alone backs the printed answer, not the request, the account or
-  the headers that were sent. That is a warning (BP319) and a failure under `--strict`. When the
+  the headers that were sent. That is a warning (BP319) and a failure under `--strict`. The
   file must be tied to the request by its name or by a line of the printed answer that is long
   enough to be its own; a status or a common header ties nothing.
 - A header or a piece of data printed on its own, with no request, can only be searched for in
@@ -248,7 +248,7 @@ the verdict line.
 python -m unittest discover -s tests
 ```
 
-158 tests, standard library only, including the agent server over standard input and output.
+166 tests, standard library only, including the agent server over standard input and output.
 
 Before release the first build was attacked on purpose: reports written to lie in ways the
 checks did not expect, honest reports written in awkward but normal ways, damaged input files and

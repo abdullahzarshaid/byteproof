@@ -39,7 +39,7 @@ One line for the agent's instructions:
 | `finding_propose` | Propose a finding. Saved as `confirmed`, `fixed` or `not_fixed` only when it states what the capture must show (`expect`) and nothing blocks it; otherwise saved as a draft with the reasons. `accepted` and `withdrawn` are refused: those are a person's decisions. A record made by a person is not changed. |
 | `report_check` | Check a report file or Markdown text against the evidence. |
 | `coverage_status` | Which endpoints are closed, which are open. |
-| `coverage_record` | Record `pass`, `finding`, `gap` or `pending` for an endpoint. `pass` and `finding` are refused without a real capture that reaches the endpoint. `not_applicable` is saved as `pending` with the proposal noted, for a person to decide. A row a person closed is not changed. |
+| `coverage_record` | Record `pass`, `finding`, `gap` or `pending` for an endpoint. `pass` and `finding` are refused without a real capture that reaches the endpoint. `not_applicable` is saved as `pending` with the proposal noted, for a person to decide. The answer carries `closed`, which is true only for a row that closes the endpoint. A row a person closed is not changed. |
 | `verdict` | Run every check. |
 | `explain_rule` | What a rule means and what to do. |
 
