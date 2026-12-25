@@ -756,6 +756,208 @@ class ReportTests(Workspace):
         self.assertTrue(any("pattern" in r["message"] for r in v["results"]))
 
 
+class HouseStyleTests(Workspace):
+    """Proof the way reports are written in practice, and evidence the way curl leaves it."""
+
+    BODY = '{"id":7,"email":"seven@example.test","role":"member"}'
+
+    def run_report(self, body, captures=None):
+        for cap, text in (captures or {"evidence/a.txt": RAW}).items():
+            self.write(cap, text)
+        self.write("report.md", body)
+        return self.check(only=["report"])
+
+    def block(self, *lines):
+        return "Proof:\n\n```\n" + "\n".join(lines) + "\n```\n"
+
+    def test_status_written_after_an_arrow(self):
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "Host: app.example.test", "",
+                                       "-> HTTP/1.1 200 OK  (as the member account)", self.BODY))
+        self.assertEqual((v["blockers"], v["warnings"]), (0, 0))
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "-> HTTP 403 Forbidden"))
+        self.assertEqual(rules_of(v, "blocker"), ["BP302"])
+
+    def test_headers_written_on_the_status_line(self):
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "-> HTTP/1.1 200   X-Frame-Options: DENY"))
+        self.assertEqual((v["blockers"], v["warnings"]), (0, 0))
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "-> HTTP/1.1 200   X-Frame-Options: SAMEORIGIN"))
+        self.assertEqual(rules_of(v, "blocker"), ["BP303"])
+
+    def test_request_status_and_answer_on_one_line(self):
+        v = self.run_report(self.block("GET /api/users/7 -> 200 " + self.BODY))
+        self.assertEqual((v["blockers"], v["warnings"], v["stats"]["report"]["matched"]), (0, 0, 1))
+        v = self.run_report(self.block("GET /api/users/7 -> 404 Not Found"))
+        self.assertEqual(rules_of(v, "blocker"), ["BP302"])
+        v = self.run_report(self.block("GET /api/users/7 -> 200 " + self.BODY.replace("member", "admin")))
+        self.assertEqual(rules_of(v, "blocker"), ["BP305"])
+
+    def test_one_line_requests_in_a_list_are_each_checked(self):
+        other = RAW.replace("/api/users/7", "/api/users/8").replace("200 OK", "404 Not Found").replace(self.BODY, '{"error":"no such user"}')
+        caps = {"evidence/a.txt": RAW, "evidence/b.txt": other}
+        v = self.run_report(self.block("GET /api/users/7 -> 200", 'GET /api/users/8 -> 404 "no such user"'), caps)
+        self.assertEqual((v["blockers"], v["stats"]["report"]["matched"]), (0, 2))
+        v = self.run_report(self.block("GET /api/users/7 -> 200", "GET /api/users/8 -> 200"), caps)
+        self.assertEqual(rules_of(v, "blocker"), ["BP302"])
+        self.assertIn("line 5", v["results"][0]["where"])
+
+    def test_placeholder_in_angle_brackets_is_a_redaction_mark(self):
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "Authorization: Bearer <member token>", "", "HTTP/1.1 200 OK", "",
+                                       '{"id":7,"email":"<address removed>","role":"member"}'))
+        self.assertEqual((v["blockers"], v["warnings"]), (0, 0))
+
+    def test_markup_in_a_body_is_data_not_a_placeholder(self):
+        page = RAW.replace(self.BODY, "<p>Hello <b>seven</b></p>")
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "", "<p>Hello <b>seven</b></p>"),
+                            {"evidence/a.txt": page})
+        self.assertEqual(v["blockers"], 0)
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "", "<p>Hello <b>admin</b></p>"),
+                            {"evidence/a.txt": page})
+        self.assertEqual(rules_of(v, "blocker"), ["BP305"])
+        self.assertEqual(match._placeholders('<script>alert(1)</script> <svg onload=x> <input disabled> <order-token>'),
+                         '<script>alert(1)</script> <svg onload=x> <input disabled> [REDACTED]')
+
+    def test_a_sentence_inside_a_block_is_not_compared_and_is_counted(self):
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "", self.BODY,
+                                       "The same request was then repeated from the second account with the same result.",
+                                       "(no Authorization header was sent)"))
+        self.assertEqual((v["blockers"], v["warnings"]), (0, 0))
+        self.assertEqual(rules_of(v, "info"), ["BP320"])
+        self.assertEqual(v["stats"]["report"]["narration"], 2)
+
+    def test_a_changed_value_is_never_taken_for_a_sentence(self):
+        for line in ('"role": "admin"', "role=admin", '{"role":"admin"}', 'The role is "admin"; id 7; email seven@example.test'):
+            self.assertFalse(match.is_narration(line) and line[0] in '{"', line)
+        self.assertFalse(match.is_narration('{"note":"this value reads like a full sentence of words"}'))
+        self.assertFalse(match.is_narration('"this value reads like a full sentence of words"'))
+        self.assertTrue(match.is_narration("Step 2: the same request, sent from the member session"))
+
+    def test_line_shortened_without_a_mark_is_a_warning_and_a_changed_value_is_not_excused(self):
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "", '{"id":7,"role":"member"}'))
+        self.assertEqual((rules_of(v, "blocker"), rules_of(v, "warning")), ([], ["BP321"]))
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "", '{"id":7,"role":"admin"}'))
+        self.assertEqual(rules_of(v, "blocker"), ["BP305"])
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "", '{"role":"member","id":7}'))
+        self.assertEqual(rules_of(v, "blocker"), ["BP305"], "pairs out of order are not the capture")
+
+    def test_shortened_line_follows_the_structure_of_the_capture(self):
+        sq = match.squash_w
+        one = sq('{"ok":true,"data":[{"id":"a1","email":"x@example.test","first":"A","status":"active","at":"2026-01-06",'
+                 '"roles":[{"id":9,"key":"member","name":"Member"}],"count":10},{"id":"b2","email":"y@example.test","status":"locked","count":3}]}')
+        self.assertEqual(match.shortened('{"ok":true,"data":[{"id":"...","email":"[REDACTED]","status":"active","roles":[{"key":"member"}]}, ... ]}', one), "unmarked")
+        self.assertEqual(match.shortened('{"ok":true,"data":[{"id":"a1", ... ,"status":"active", ... }, ... ]}', one), "marked")
+        self.assertEqual(match.shortened('{"id":"a1","status":"active"}', one), "unmarked")
+        self.assertIsNone(match.shortened('{"id":"a1","status":"locked"}', one), "a field of the second record")
+        self.assertIsNone(match.shortened('{"id":"a1", ... ,"status":"locked"}', one), "a mark does not reach into the next record")
+        self.assertIsNone(match.shortened('{"id":"a1","status":"suspended"}', one), "a value that is not there")
+        self.assertIsNone(match.shortened('{"id":"a1","count":1}', one), "a number cut short")
+        self.assertIsNone(match.shortened('{"status":"active","id":"a1"}', one), "fields out of order")
+        self.assertIsNone(match.shortened('{"id":"a1","key":"member"}', one), "a field of a child object shown as a sibling")
+
+    def test_remark_in_brackets_after_a_line_of_data(self):
+        text, origin = match.house_style('{"d":null}   (the record was saved; a later\nread showed it under id 23)\n{"d":1}')
+        self.assertEqual((text.split("\n"), origin), (['{"d":null}', '{"d":1}'], [0, 2]))
+
+    def test_json_inside_a_json_string_printed_without_backslashes(self):
+        inner = RAW.replace(self.BODY, '{"d":"{\\"id\\":7,\\"role\\":\\"member\\"}"}')
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "", '{"d":"{"id":7,"role":"member"}"}'),
+                            {"evidence/a.txt": inner})
+        self.assertEqual(v["blockers"], 0)
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "", '{"d":"{"id":7,"role":"admin"}"}'),
+                            {"evidence/a.txt": inner})
+        self.assertEqual(rules_of(v, "blocker"), ["BP305"])
+
+    def test_media_type_printed_without_its_parameters(self):
+        caps = {"evidence/a.txt": RAW.replace("Content-Type: application/json", "Content-Type: application/json; charset=utf-8")}
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "Content-Type: application/json"), caps)
+        self.assertEqual(v["blockers"], 0)
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "Content-Type: text/html"), caps)
+        self.assertEqual(rules_of(v, "blocker"), ["BP303"])
+
+    def test_a_time_of_day_is_not_a_header(self):
+        found = http.parse_text("GET /a HTTP/1.1\nHost: h.example.test\n\nHTTP/1.1 200 OK\n02:20:35Z login completes\n", loose=True)
+        self.assertEqual([k for k, _ in found[0].resp_headers], [])
+
+    # ------------------------------------------------- evidence saved as a response alone
+    HEAD = "HTTP/2 200 \ncontent-type: application/json\nx-frame-options: DENY\n"
+
+    def test_headers_file_and_body_file_are_read_as_one_response(self):
+        self.write("evidence/01_member_GET_users.resp_headers", self.HEAD)
+        self.write("evidence/01_member_GET_users.resp_body", self.BODY)
+        ctx = engine.load(self.tmp)
+        self.assertEqual([(e.method, e.status, e.resp_body) for e in ctx.index.exchanges], [("", 200, self.BODY)])
+        self.assertEqual(ctx.index.files["evidence/01_member_GET_users.resp_body"]["kind"], "response body")
+
+    def test_printed_answer_backed_by_a_response_only_capture_is_a_warning(self):
+        caps = {"evidence/01_member_GET_users.resp_headers": self.HEAD, "evidence/01_member_GET_users.resp_body": self.BODY}
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "Cookie: session=[REDACTED]", "", "HTTP/2 200", "", self.BODY), caps)
+        self.assertEqual((rules_of(v, "blocker"), rules_of(v, "warning")), ([], ["BP319"]))
+        self.assertEqual(v["stats"]["report"]["response_only"], 1)
+        self.assertEqual(v["verdict"], "PASS")
+        self.assertIn("matched a capture that holds only the response", render.text(v))
+
+    def test_response_only_capture_does_not_excuse_a_changed_answer(self):
+        caps = {"evidence/01_member_GET_users.resp_headers": self.HEAD, "evidence/01_member_GET_users.resp_body": self.BODY}
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/2 200", "", self.BODY.replace("member", "admin")), caps)
+        self.assertEqual(rules_of(v, "blocker"), ["BP301"])
+        self.assertIn("The nearest is", v["results"][0]["message"])
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/2 403"), caps)
+        self.assertEqual(rules_of(v, "blocker"), ["BP301"])
+
+    def test_status_alone_needs_a_capture_named_after_the_request(self):
+        caps = {"evidence/misc-17.resp_headers": self.HEAD, "evidence/misc-17.resp_body": self.BODY}
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/2 200"), caps)
+        self.assertEqual(rules_of(v, "blocker"), ["BP301"])
+        os.remove(self.tmp / "evidence/misc-17.resp_headers")
+        os.remove(self.tmp / "evidence/misc-17.resp_body")
+        caps = {"evidence/01_member_GET_users.resp_headers": self.HEAD, "evidence/01_member_GET_users.resp_body": self.BODY}
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/2 200"), caps)
+        self.assertEqual((rules_of(v, "blocker"), rules_of(v, "warning")), ([], ["BP319"]))
+
+    def test_strict_mode_fails_on_a_response_only_match(self):
+        self.write("evidence/x.resp_headers", self.HEAD)
+        self.write("evidence/x.resp_body", self.BODY)
+        self.write("report.md", self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/2 200", "", self.BODY))
+        self.assertEqual(self.check(only=["report"], strict=True)["verdict"], "FAIL")
+
+
+class AuditFixTests(Workspace):
+    """Faults found by running the finished tool again against its own claims."""
+
+    @unittest.skipUnless(os.name == "nt", "the 260 character limit is a Windows limit")
+    def test_capture_at_a_path_longer_than_260_characters_is_read(self):
+        deep = self.tmp / "evidence"
+        for n in range(6):
+            deep = deep / ("folder-%d-" % n + "x" * 44)
+        os.makedirs("\\\\?\\" + str(deep))
+        with open("\\\\?\\" + str(deep / "capture.txt"), "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(RAW)
+        self.assertGreater(len(str(deep / "capture.txt")), 300)
+        ctx = engine.load(self.tmp)
+        self.assertEqual(len(ctx.index.exchanges), 1)
+        self.assertEqual(ctx.index.skipped, [])
+        shutil.rmtree("\\\\?\\" + str(self.tmp / "evidence"))
+
+    def test_input_that_cannot_be_read_is_not_checked_and_never_a_fail_with_no_blocker(self):
+        self.write("evidence/a.txt", RAW)
+        self.write("byteproof.json", "[1, 2, 3]")
+        v = self.check()
+        self.assertEqual((v["verdict"], v["blockers"]), ("NOT CHECKED", 0))
+        self.assertEqual(render.exit_code(v) if hasattr(render, "exit_code") else 2, 2)
+
+    def test_a_draft_does_not_block_on_scope_or_scoring(self):
+        self.write("evidence/a.txt", RAW)
+        self.write("byteproof.json", json.dumps({"scope": {"hosts": ["app.example.test"]}}))
+        self.write("findings.json", json.dumps([{"id": "D-01", "title": "Idea", "status": "draft", "severity": "High",
+                                                 "asset": "https://elsewhere.example.net/x"}]))
+        self.assertEqual(rules_of(self.check(), "blocker"), [])
+
+    def test_one_changed_line_in_a_block_of_data_alone_is_flagged(self):
+        body = '{"a":1,"b":2,"c":3,"d":4,"owner_id":7}'
+        self.write("evidence/a.txt", RAW.replace(HouseStyleTests.BODY, body))
+        self.write("report.md", "The answer was:\n\n```\n{\n  \"a\": 1,\n  \"b\": 2,\n  \"c\": 3,\n  \"d\": 4,\n  \"owner_id\": 99\n}\n```\n")
+        self.assertIn("BP317", rules_of(self.check(only=["report"]), "warning"))
+
+
 class CoverageTests(Workspace):
     def test_a_map_smaller_than_what_the_evidence_reached(self):
         many = "\n".join(RAW.replace("/api/users/7", "/api/thing%d/list" % n) for n in range(4))

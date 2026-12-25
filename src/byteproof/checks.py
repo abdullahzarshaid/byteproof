@@ -446,7 +446,13 @@ def _proofs(document, finding_ids=(), unread=None):
                 if named:
                     current = named[-1]
             continue
-        parsed = http.parse_text(block.text, loose=True)
+        styled, origin = match.house_style(block.text)
+        parsed = http.parse_text(styled, loose=True)
+        for ex in parsed:                            # line numbers back to the lines of the block as printed
+            for name in ("line", "req_body_line", "resp_body_line"):
+                at = getattr(ex, name)
+                if 0 < at <= len(origin):
+                    setattr(ex, name, origin[at - 1] + 1)
         if not parsed and unread is not None:
             unread.append((block, current))
         for ex in parsed:
@@ -472,7 +478,8 @@ def _reads_as_data(line):
     return bool(line) and (line[0] in "{[<\"'" or line[-1] in "{}[],;>" or '":' in line or "=" in line and " " not in line)
 
 
-def _differences(written, captured, check_body, all_bodies, wrapped=False, complete=False):
+def _differences(written, captured, check_body, all_bodies, wrapped=False, complete=False, narration=None,
+                 response_only=False):
     """List what a printed exchange states that a captured one does not show.
 
     Each item is (rule, message, line), where line is the line of the printed
@@ -482,7 +489,7 @@ def _differences(written, captured, check_body, all_bodies, wrapped=False, compl
     diffs = []
     for response, pairs in ((False, written.req_headers), (True, written.resp_headers)):
         for name, value in pairs:
-            if name.startswith(":"):
+            if name.startswith(":") or (response_only and not response):
                 continue
             have = [v for k, v in (captured.resp_headers if response else captured.req_headers)
                     if k.lower() == name.lower()]
@@ -500,6 +507,8 @@ def _differences(written, captured, check_body, all_bodies, wrapped=False, compl
     if check_body:
         for label, text, start, hay in (("request", written.req_body, written.req_body_line, captured.req_body),
                                         ("response", written.resp_body, written.resp_body_line, captured.resp_body)):
+            if response_only and label == "request":
+                continue
             if wrapped:
                 # A header that wrapped on the page continues on a line that reads as body text.
                 hay = hay + "\n" + "\n".join("%s: %s" % h for h in captured.req_headers + captured.resp_headers)
@@ -508,6 +517,16 @@ def _differences(written, captured, check_body, all_bodies, wrapped=False, compl
             for n, (offset, frag) in enumerate(frags):
                 hit = match.fragment_in(frag, squashed)
                 if hit is True:
+                    continue
+                if hit is False and "\\" in frag + squashed:
+                    # JSON carried inside a JSON string is often printed without its backslashes.
+                    plain = lambda t: t.replace('\\"', '"').replace("\\\\", "\\")
+                    if match.fragment_in(plain(frag), plain(squashed)) is True:
+                        continue
+                if match.is_narration(frag):
+                    # The author's own sentence inside the block: not captured text, so not compared.
+                    if narration is not None:
+                        narration.append(frag)
                     continue
                 if hit == "cut":
                     # A long value broken over two printed lines continues on the next line.
@@ -518,12 +537,19 @@ def _differences(written, captured, check_body, all_bodies, wrapped=False, compl
                     diffs.append(("BP305", "%s body line %r stops in the middle of a longer value in the capture" % (
                         label, frag[:80]), start + offset if start else 0))
                     continue
+                short = match.shortened(frag, squashed)
+                if short:
+                    if short == "unmarked":
+                        diffs.append(("BP321", "%s body line %r" % (label, frag[:80]), start + offset if start else 0))
+                    continue
                 elsewhere = match.fragment_in(frag, all_bodies()) is True
                 if elsewhere and complete:
                     diffs.append(("BP305", "%s body line %r is not in this exchange; it is in another capture" % (
                         label, frag[:80]), start + offset if start else 0))
                 else:
-                    diffs.append(("BP306" if elsewhere else "BP305", "%s body line %r" % (label, frag[:80]),
+                    near = None if elsewhere else match.first_difference(frag, squashed)
+                    hint = "" if not near else "; after %r the report has %r and the capture has %r" % near
+                    diffs.append(("BP306" if elsewhere else "BP305", "%s body line %r%s" % (label, frag[:80], hint),
                                   start + offset if start else 0))
     return diffs
 
@@ -539,7 +565,8 @@ def check_report(ctx):
     register = {str(f.get("id")): f for f in (ctx.findings or []) if f.get("id")}
     unread = []
     proofs = _proofs(doc, list(register), unread)
-    cache = {}
+    cache, narrated = {}, []
+    stats.update(response_only=0, narration=0)
     wrapped = doc.format == "pdf"
     position = {id(b): n for n, b in enumerate(doc.blocks)}
 
@@ -575,9 +602,39 @@ def check_report(ctx):
             subject = "%s %s" % (written.method, written.target)
             pool, kinds = pool_for(written.method, written.target, written.host, wrapped and not written.version)
             if not pool:
+                # Captures written as a response alone (curl -D and -o) can still back the printed answer.
+                lone = [e for e in ctx.index.exchanges if not e.method and e.status is not None]
+                if written.status is not None and lone:
+                    words = [w for w in re.split(r"[^a-z0-9]+", written.path.lower())
+                             if len(w) >= 3 and w not in ("api", "rest", "http", "https", "www")]
+                    named = lambda e: -sum(w in e.source.lower() for w in words)   # the file name often says which request it was
+                    fit = sorted(((_differences(written, e, check_body, all_bodies, wrapped, response_only=True), e)
+                                  for e in lone if e.status == written.status),
+                                 key=lambda pair: (sum(1 for d in pair[0] if d[0] in _HARD), len(pair[0]), named(pair[1])))
+                    agree = [pair for pair in fit if not any(d[0] in _HARD for d in pair[0])]
+                    if not (written.resp_headers or written.resp_body.strip()):
+                        # Only a status is printed: any response with that status would agree, so the
+                        # file has to be named after the request for it to count.
+                        agree = [pair for pair in agree if named(pair[1]) < 0]
+                    if agree:
+                        stats["response_only"] += 1
+                        _differences(written, agree[0][1], check_body, all_bodies, wrapped, narration=narrated, response_only=True)
+                        out.append(Result("BP319", subject, "The printed response agrees with %s%s. No capture records the request." % (
+                            agree[0][1].label(), "" if len(agree) == 1 else " and %d other response(s)" % (len(agree) - 1)),
+                            where=where))
+                        continue
                 near = sorted({"%s %s" % (e.method, e.target) for e in ctx.index.exchanges
                                if e.path == written.path and e.method})[:2]
                 hint = " Closest in the evidence: %s." % "; ".join(near) if near else ""
+                if lone:
+                    hint += " %d capture(s) hold a response with no request; none agrees with what is printed here." % len(lone)
+                    if written.status is not None and fit:
+                        diffs, nearest = min(fit, key=lambda pair: (named(pair[1]), len(pair[0])))
+                        if not diffs:
+                            hint = (" A response with this status is in %s, but the report prints only the status and "
+                                    "nothing ties that file to this request." % nearest.label())
+                        elif named(nearest) < 0 or len(diffs) <= 2:
+                            hint += " The nearest is %s: %s." % (nearest.label(), diffs[0][1])
                 out.append(Result("BP301", subject, "No capture holds this request.%s" % hint, where=where))
                 continue
             mine = own_exchanges(fid) if fid else None
@@ -608,6 +665,7 @@ def check_report(ctx):
             scored = sorted(((_differences(written, e, check_body, all_bodies, wrapped, complete), e) for e in pool),
                             key=lambda pair: (sum(1 for d in pair[0] if d[0] in _HARD), len(pair[0])))
             diffs, best = scored[0]
+            _differences(written, best, check_body, all_bodies, wrapped, complete, narration=narrated)
             shown = [v for k, v in written.req_headers if k.lower() in ("authorization", "cookie", "x-api-key")
                      and not match.MARK_BODY.search(v)]
             who = lambda e: tuple(sorted((k.lower(), v) for k, v in e.req_headers
@@ -652,6 +710,10 @@ def check_report(ctx):
                 out.append(Result(rule, subject, "%s (closest capture %s)" % (message, best.label()),
                                   where="%s, %s" % (ctx.report_name, _where(block, written, line))))
 
+    if narrated:
+        stats["narration"] = len(narrated)
+        out.append(Result("BP320", "%d line(s)" % len(narrated), "For example %r." % narrated[0][:70], where=ctx.report_name))
+
     # Blocks that gave no exchange: say so when they read like proof, compare loose headers and data.
     for block, _fid in unread:
         where = "%s, %s" % (ctx.report_name, block.where)
@@ -673,10 +735,12 @@ def check_report(ctx):
                         "" if not have else "; the evidence has %r" % have[0][:60]), where=where))
         elif lines[0][0] in "{[" and block.kind == "code":
             frags = [f for _o, f in match.body_fragments(block.text)]
-            missing = [f for f in frags if match.fragment_in(f, all_bodies()) is not True]
+            hits = [(f, match.fragment_in(f, all_bodies())) for f in frags]
+            # On a PDF page a long value breaks where the line ends, so a cut value is not held against it.
+            missing = [f for f, hit in hits if hit is False or (hit == "cut" and not wrapped)]
             if frags:
                 stats["loose_blocks"] += 1
-            if frags and len(missing) * 2 > len(frags):
+            if missing:
                 out.append(Result("BP317", lines[0][:60], "%d of %d line(s) of this block are in no capture, for example %r." % (
                     len(missing), len(frags), missing[0][:60]), where=where))
 
@@ -920,8 +984,8 @@ def check_scoring(ctx):
     for f in ctx.findings:
         fid = str(f.get("id") or "?")
         vector = str(f.get("cvss") or f.get("cvss_vector") or "").strip()
-        if not vector or status_of(f) in ("withdrawn",):
-            continue
+        if not vector or status_of(f) in ("withdrawn", "draft"):
+            continue     # a draft states nothing yet; it is checked when it is confirmed
         kind, calc = cvss.scores(vector)
         if kind is None or (kind != "4" and not calc):
             out.append(Result("BP503", fid, "%r could not be read as a CVSS 2.0, 3.0 or 3.1 vector." % vector[:80]))
@@ -972,7 +1036,7 @@ def check_scope(ctx):
                 out.append(Result("BP601", e.host, "Not in the declared scope.", where=e.label()))
         for f in ctx.findings or []:
             asset = match.asset_host(f.get("asset"))
-            if asset and status_of(f) != "withdrawn" and not match.host_in_scope(asset, ctx.scope_hosts):
+            if asset and status_of(f) not in ("withdrawn", "draft") and not match.host_in_scope(asset, ctx.scope_hosts):
                 out.append(Result("BP602", str(f.get("id")), "Asset %s is not in the declared scope." % asset))
     start, end = _parse_day(ctx.window.get("start", "")), _parse_day(ctx.window.get("end", ""), end=True)
     if start or end:

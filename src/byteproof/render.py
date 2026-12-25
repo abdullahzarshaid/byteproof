@@ -13,6 +13,7 @@ def _report_line(v):
     rep = v["stats"]["report"]
     parts = ["%d matched a capture in full" % rep["matched"]]
     for key, words in (("request_only", "printed without an answer"), ("placeholder", "matched through a placeholder in the address"),
+                       ("response_only", "matched a capture that holds only the response"),
                        ("unread_blocks", "block(s) that read like proof could not be read"),
                        ("stated_in_text", "statement(s) in the text not supported")):
         if rep.get(key):
@@ -40,7 +41,8 @@ def _verdict_line(v):
     if v.get("ignored_blockers"):
         line += ", %d blocker(s) silenced by an ignore entry" % v["ignored_blockers"]
     if v["verdict"] == "NOT CHECKED":
-        line += "   nothing was found that could be compared with the evidence"
+        line += ("   an input could not be read" if v.get("input_problems")
+                 else "   nothing was found that could be compared with the evidence")
     return line
 
 

@@ -51,6 +51,7 @@ of checks is reported as not checked.
 | HAR | JSON with `log.entries`. Base64 bodies are decoded. |
 | Burp Suite XML | "Save items" export. Base64 requests and responses are decoded. |
 | Request and response in two files | `01-request.txt` and `01-response.txt` in one folder are joined. |
+| Response headers and body in two files | `x.resp_headers` and `x.resp_body` (also `x.headers` and `x.body`, `x-headers.txt` and `x-body.json`) are joined into one response. This is what `curl -D x.resp_headers -o x.resp_body` leaves. It holds no request, so it can back a printed answer only with a warning (BP319). Prefer `curl -v` or `--trace-ascii`, which keep the request. |
 
 Files written by PowerShell redirection (UTF-16) and files in Windows-1252 are read correctly.
 Anything else, such as a screenshot, is hashed and sealed but not interpreted, and the verdict
@@ -132,6 +133,26 @@ or a body line. A mark cannot stand for a whole address, and cannot bridge two r
 may not be cut in the middle of a word or a number without a mark.
 Whitespace and line breaks in a body are ignored, so pretty-printed JSON matches a compact capture.
 A request block followed by a separate response block is read as one exchange.
+
+The ways a tester annotates proof are read too:
+
+- A status after an arrow (`-> HTTP/2 200 OK`, `=> 403`) belongs to the request above it. Headers
+  written after it on the same line are compared as headers. A remark in brackets is dropped.
+- A request with its status on one line (`GET /api/users/8 -> 404 "no such user"`) is one
+  exchange; several such lines in one block are checked one by one.
+- A placeholder in angle brackets (`<member token>`, `<order id>`) is a redaction mark. Real
+  markup (`<b>`, `<script>`, `<input disabled>`, anything with an attribute or a closing tag) is
+  data and is compared.
+- A media type printed without its parameters (`application/json` for
+  `application/json; charset=utf-8`) is the same type.
+- JSON carried inside a JSON string may be printed without its backslashes.
+- A JSON line that leaves fields out is accepted where a mark shows it (`, ... ,`). Without a
+  mark it is compared field by field and warned about (BP321). The printed fields must be in the
+  capture in the same order and inside the same record: a changed value, a field of a child
+  object shown as a sibling, or fields taken from two records are blockers.
+- A sentence inside a block is commentary and is not compared. A line counts as a sentence when
+  it starts with four or more plain words; a line that starts with a quote, a bracket or a
+  `name: value` pair never does. The number of such lines is reported (BP320).
 
 ## surface.json and coverage.json
 

@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import __version__, checks, document, evidence
-from .rules import BLOCK, GROUPS, INFO, WARN, Result
+from .rules import BLOCK, GROUPS, INFO, WARN
 
 CONFIG_NAME = "byteproof.json"
 MAX_PER_RULE = 100
@@ -334,7 +334,6 @@ def run(ctx, only=None, strict=False):
         else:
             hidden[r.rule] = hidden.get(r.rule, 0) + 1
     kept = shown
-    failed = bool(blockers or ctx.problems)
     # PASS has to mean that something was compared. An empty folder, a report with no
     # proof in it or a register with no finding is "not checked", not passed.
     rep = ctx.stats.get("report", {})
@@ -343,7 +342,9 @@ def run(ctx, only=None, strict=False):
     compared += ctx.stats.get("coverage", {}).get("endpoints", 0)
     if "integrity" in ran and ctx.ledger_exists:
         compared += len(evidence.latest_entries(ctx.ledger_entries))
-    state = "FAIL" if failed else ("PASS" if compared else "NOT CHECKED")
+    # FAIL says the evidence contradicts something. An input that could not be read is a
+    # different answer: nothing can be said, so the verdict is NOT CHECKED (exit code 2).
+    state = "FAIL" if blockers else ("NOT CHECKED" if (ctx.problems or not compared) else "PASS")
 
     def digest(path):
         return hashlib.sha256(Path(path).read_bytes()).hexdigest() if path and Path(path).is_file() else None

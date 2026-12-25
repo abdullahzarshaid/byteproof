@@ -49,8 +49,31 @@ text, curl output, HAR files, Burp Suite XML exports and PowerShell web request 
 | Evidence unchanged since the test | A capture was edited after it was sealed | BP102 |
 | Evidence unchanged since the test | The ledger was rebuilt after its head was recorded | BP110 |
 
-There are 68 rules in seven groups. `byteproof rules` lists them and `byteproof explain BP302`
+There are 71 rules in seven groups. `byteproof rules` lists them and `byteproof explain BP302`
 says what one means and what to do. The full list is in [docs/RULES.md](docs/RULES.md).
+
+## Proof the way people write it
+
+A report is not a packet dump. ByteProof reads proof the way testers print it:
+
+| Written in the report | Read as |
+|---|---|
+| `-> HTTP/2 200 OK  (empty body)` after a request | the status of that request; the remark is dropped |
+| `GET /api/users/8 -> 404 "no such user"` | a request, its status and a line of its answer |
+| `Authorization: Bearer <member token>` | a redacted value, like `[REDACTED]` |
+| `{"id":7, ... ,"role":"member"}` | fields left out and marked: the rest must be in the capture, in one record |
+| `{"id":7,"role":"member"}` when the capture has fields between | compared, and warned about: shortened without a mark (BP321) |
+| A sentence inside the block, such as `Step 2: the same request as the member` | commentary: not compared, and counted (BP320) |
+| The answer saved by `curl -D headers -o body`, with no request on file | the printed answer is compared; the request cannot be, which is a warning (BP319) |
+
+A changed value fails in every one of these forms. What is tolerated is how the proof is laid
+out, never what it says.
+
+This part of the tool was built against real reports and real evidence folders, not only the
+demonstration. The outcome is worth knowing before a first run: a report whose proof was copied
+from the captures passes, and a report that retells an exchange in its own words (a timestamp
+rounded, fields reordered, an error message paraphrased) gets one result per retold line. That
+is the tool doing its job, and it means a team that summarises proof will see a long first list.
 
 ## How much does it catch
 
@@ -61,7 +84,7 @@ checks each copy.
 
 | Cases | Blocked | Flagged with a warning | Missed |
 |---|---|---|---|
-| 72 | 61 | 8 | 3 |
+| 76 | 64 | 9 | 3 |
 
 The three misses are deliberate entries: they are the limits listed under "What it does not do".
 The cases are built from this project's own demonstration, so the number shows what the checks
@@ -199,6 +222,12 @@ the verdict line.
   register declares and a request named together with a status in one sentence or table row.
 - A redaction mark is trusted. `"role": "[REDACTED]"` matches any value. A mark cannot stand for
   text that crosses from one record into the next.
+- A sentence inside a proof block is taken as the author's commentary and is not compared. The
+  report line says how many such lines there were (BP320). A false statement written as a
+  sentence is therefore not caught, the same as any other prose.
+- Evidence saved as a response alone backs the printed answer, not the request, the account or
+  the headers that were sent. That is a warning (BP319) and a failure under `--strict`. When the
+  report prints only a status, the file must be named after the request to count at all.
 - A header or a piece of data printed on its own, with no request, can only be searched for in
   all captures. When it is found nowhere, that is a warning (BP317), not a blocker.
 - Whether an endpoint marked as not applicable really is not applicable is a judgement. ByteProof
@@ -216,7 +245,7 @@ the verdict line.
 python -m unittest discover -s tests
 ```
 
-127 tests, standard library only, including the agent server over standard input and output.
+150 tests, standard library only, including the agent server over standard input and output.
 
 Before release the first build was attacked on purpose: reports written to lie in ways the
 checks did not expect, honest reports written in awkward but normal ways, damaged input files and

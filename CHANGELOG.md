@@ -25,6 +25,13 @@ First release.
 - Model Context Protocol server for AI agents. Notes typed by an agent are never read as
   captures; an agent cannot accept, withdraw, waive or overwrite a person's record.
 - Output as text, Markdown, JSON, SARIF and a self-contained HTML page.
-- `byteproof bench`: a fabrication benchmark of 72 planted false statements
-  (61 blocked, 8 flagged with a warning, 3 known limits missed).
-- 68 rules, 127 tests.
+- Proof as it is written in practice: a status after an arrow, a request with its status on one
+  line, placeholders in angle brackets, remarks in brackets, commentary inside a block (counted,
+  BP320), JSON lines with fields left out (BP321 when unmarked), JSON carried inside a string.
+- Evidence saved as a response alone (`x.resp_headers` with `x.resp_body`, as curl writes with
+  `-D` and `-o`) is read as one response and can back a printed answer, with a warning (BP319).
+- Captures at paths longer than 260 characters are read on Windows.
+- Input that cannot be read gives NOT CHECKED, never a FAIL with no blocker.
+- `byteproof bench`: a fabrication benchmark of 76 planted false statements
+  (64 blocked, 9 flagged with a warning, 3 known limits missed).
+- 71 rules, 150 tests.

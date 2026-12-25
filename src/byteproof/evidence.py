@@ -24,6 +24,7 @@ LEDGER_NAME = "byteproof.ledger.jsonl"
 MAX_PARSE_BYTES = 50 * 1024 * 1024
 ZERO = "0" * 64
 IGNORED = {".ds_store", "thumbs.db", "desktop.ini", LEDGER_NAME}
+_SPLIT_PART = re.compile(r"(?i)^(.+?)[._-](?:resp(?:onse)?[._-]?)?(headers?|hdrs?|body)(?:\.[a-z0-9]{1,5})?$")
 _PAIR_TOKEN = re.compile(r"(?i)(?:^|[\W_])(request|response|req|resp|res|rq|rs)(?=$|[\W_])")
 
 
@@ -71,6 +72,7 @@ class Index:
 
     def finish(self):
         self._pair_split_files()
+        self._pair_header_body_files()
         self.exchanges = [ex for key in sorted(self._by_file) for ex in self._by_file[key]]
 
     def _pair_split_files(self):
@@ -98,6 +100,35 @@ class Index:
             self._by_file[keys[1]] = []
             self.files[keys[1]]["paired_with"] = keys[0]
             self.files[keys[0]]["paired_with"] = keys[1]
+
+    def _pair_header_body_files(self):
+        """Join 'x.resp_headers' to 'x.resp_body': what curl writes with -D and -o."""
+        names = {}
+        for key in self.files:
+            folder, name = os.path.split(key)
+            m = _SPLIT_PART.match(name)
+            if m:
+                names.setdefault((folder, m.group(1).lower()), {})[m.group(2).lower().rstrip("s")[:4]] = key
+        for parts in names.values():
+            head = parts.get("head") or parts.get("hdr")
+            body = parts.get("body")
+            if not head or not body or self._by_file.get(body):
+                continue
+            exchanges = self._by_file.get(head) or []
+            if len(exchanges) != 1 or exchanges[0].status is None or exchanges[0].resp_body.strip():
+                continue
+            if self.files[body]["size"] > MAX_PARSE_BYTES:
+                continue
+            try:
+                with open(_long(self.base / body), "rb") as handle:
+                    data = handle.read()
+            except OSError:
+                continue
+            if http.is_binary(data):
+                continue
+            exchanges[0].resp_body = http.decode_bytes(data)
+            self.files[body].update(kind="response body", paired_with=head)
+            self.files[head]["paired_with"] = body
 
     def set_notes(self, keys):
         """Mark files as notes: sealed and hashed, never read as captures.
@@ -149,33 +180,55 @@ class Index:
         return self.by_file(partner) if partner else []
 
 
+PREFIX = "\\\\?\\"
+
+
 def _long(path):
     """A path Windows will open even past 260 characters."""
     text = os.path.abspath(str(path))
-    if os.name == "nt" and len(text) >= 240 and not text.startswith("\\\\?\\"):
-        return "\\\\?\\" + text
-    return text
+    if os.name != "nt" or text.startswith(PREFIX):
+        return text
+    if text.startswith("\\\\"):
+        return PREFIX + "UNC\\" + text[2:]
+    return PREFIX + text
+
+
+def _short(text):
+    """The same path as a person would write it."""
+    if text.startswith(PREFIX + "UNC\\"):
+        return "\\\\" + text[len(PREFIX) + 4:]
+    return text[len(PREFIX):] if text.startswith(PREFIX) else text
+
+
+def _real(path):
+    return os.path.normcase(_short(os.path.realpath(_long(path))))
 
 
 def build_index(base, evidence_dir):
     """Read every file under the evidence folder.
 
     A link or junction that leads out of the folder is not followed: what it
-    points to is not part of the evidence. Files left out are listed in
-    index.skipped with the reason.
+    points to is not part of the evidence. Files and folders left out are
+    listed in index.skipped with the reason.
     """
     index = Index(base, evidence_dir)
     index.skipped = []
     root = index.evidence_dir
     if root.is_dir():
-        real_root = os.path.realpath(str(root))
-        for folder, dirs, names in os.walk(_long(root)):
-            shown = folder[4:] if folder.startswith("\\\\?\\") else folder
-            real = os.path.realpath(shown)
+        real_root = _real(root)
+
+        def failed(exc):
+            name = _short(getattr(exc, "filename", "") or "")
+            index.skipped.append((rel(index.base, name) if name else "a folder", "could not be opened: %s" % exc.__class__.__name__))
+
+        for folder, dirs, names in os.walk(_long(root), onerror=failed):
+            shown = _short(folder)
+            real = _real(shown)
             if real != real_root and not real.startswith(real_root + os.sep):
                 index.skipped.append((rel(index.base, shown), "a link that leads out of the evidence folder"))
                 dirs[:] = []
                 continue
+            dirs.sort()
             for name in sorted(names):
                 if name.lower() in IGNORED:
                     continue

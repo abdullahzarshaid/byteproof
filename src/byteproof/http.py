@@ -30,7 +30,7 @@ BARE_STATUS = re.compile(r"^([1-5]\d\d)[ \t]+([A-Z][A-Za-z-]+(?: [A-Za-z-]+){0,4
 _PSEUDO = re.compile(r"^:(method|path|authority|scheme|status):[ \t]*(.*)$", re.I)
 _OPEN_TAG = re.compile(r"<(/?)(html|body|pre|code|textarea|script)\b", re.I)
 STATUS_LINE = re.compile(r"^(HTTP/\d(?:\.\d)?)[ \t]+(\d{3})(?:[ \t]+(.*))?$")
-HEADER_LINE = re.compile(r"^(:?[A-Za-z0-9!#$%&'*+.^_`|~-]+):[ \t]?(.*)$")
+HEADER_LINE = re.compile(r"^(:?[A-Za-z][A-Za-z0-9!#$%&'*+.^_`|~-]*):[ \t]?(.*)$")   # '02:20:35Z' is a time
 CURL_LINE = re.compile(r"^(?:[$>#]\s+|PS [^>]*>\s*)?curl(?:\.exe)?\s+(.+)$")
 _CURL_NOISE = re.compile(
     r"^(?:\* |[{}] \[\d+ bytes data\]|\s*% Total|\s*Dload|\s*\d+\s+\d+\s+\d+.*--:--:--)")

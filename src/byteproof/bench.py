@@ -128,6 +128,16 @@ CASES = [
     ("report: how proof is written", "a response printed alone, with no request, that no capture holds",
      lambda b: _edit(b / "report.md", lambda t: t + "\n```http\nHTTP/1.1 200 OK\nContent-Type: application/json\n\n"
                      "[{\"id\":1,\"email\":\"admin@example.test\",\"password_hash\":\"x\"}]\n```\n")),
+    ("report: how proof is written", "a status that was never returned, written after an arrow",
+     lambda b: _edit(b / "report.md", lambda t: t + "\n```\nGET /api/notes/1041 HTTP/1.1\nHost: app.example.test\n\n-> HTTP 403 Forbidden\n```\n")),
+    ("report: how proof is written", "an invented request written on one line with its status",
+     lambda b: _edit(b / "report.md", lambda t: t + "\n```\nGET /api/admin/users -> 200 OK\n```\n")),
+    ("report: how proof is written", "a changed value in a line shortened without a mark",
+     lambda b: _edit(b / "report.md", lambda t: t + "\n```\nGET /api/notes/1041 HTTP/1.1\nHost: app.example.test\n\n"
+                     "HTTP/1.1 200 OK\n\n{\"id\":1041,\"owner_id\":99}\n```\n")),
+    ("report: how proof is written", "a changed value stated as a sentence inside a proof block",
+     lambda b: _edit(b / "report.md", lambda t: t + "\n```\nGET /api/notes/1041 HTTP/1.1\nHost: app.example.test\n\n"
+                     "HTTP/1.1 200 OK\n\nThe response returned the note of another owner to the member account.\n```\n")),
     ("report: numbers", "CVSS score raised next to an unchanged vector",
      lambda b: _edit(b / "report.md", _sub(r"CVSS 6\.5", "CVSS 8.8"))),
     ("report: numbers", "count of attempts changed in the prose",

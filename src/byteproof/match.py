@@ -19,6 +19,309 @@ MARK_BODY = re.compile(_MARK_BODY, re.I)
 MARK_TARGET = re.compile(_MARK_BODY + r"|<[^<>\s/?&=]{1,40}>|\{[^{}\s/?&=]{1,40}\}", re.I)
 
 
+# Element names that are real markup. Any other <word in angle brackets> printed in a report is
+# a placeholder the author put where a value was removed, such as <test JWT> or <order-token>.
+_TAGS = set("""a abbr address area article aside audio b base bdi bdo blockquote body br button canvas caption cite
+code col colgroup data datalist dd del details dfn dialog div dl dt em embed fieldset figcaption figure font footer
+form frame frameset h1 h2 h3 h4 h5 h6 head header hr html i iframe image img input ins isindex kbd label legend li
+link main map mark marquee math menu meta meter nav noscript object ol optgroup option output p param picture pre
+progress q rp rt ruby s samp script section select slot small source span strong style sub summary sup svg table
+tbody td template textarea tfoot th thead time title tr track u ul var video wbr xml xss x""".split())
+_BOOLEAN = set("""async autofocus autoplay checked controls default defer disabled hidden loop multiple muted nomodule
+novalidate open readonly required reversed selected""".split())
+_ANGLE = re.compile(r"<([A-Za-z][^<>=\n\"']{0,70})>")
+_ARROW = re.compile(r"^(.*?)(?:^|\s)(?:-{1,3}>|={1,2}>|\u2192|\u21d2)\s*(?:HTTP(?:/\d(?:\.\d)?)?\s+)?([1-5]\d\d)(?=$|[\s:;,.(\[{\"'])(.*)$")
+_NOTED_REQUEST = re.compile(r"^(\s*[A-Za-z]{3,10}\s+\S+\s+HTTP/\d(?:\.\d)?)\s+[(\[#].*$")
+_REMARK_AFTER_DATA = re.compile(r"^(\s*[{\[\"].*?[}\]\"])\s{2,}\((.*)$")
+_HEADERISH = re.compile(r"^\s*[A-Za-z][A-Za-z0-9-]{1,40}:\s+\S")
+_HEADER_GAP = re.compile(r"\s{2,}(?=[A-Za-z][A-Za-z0-9-]{1,40}:\s+\S)")
+_REQUESTISH = re.compile(r"^\s*([A-Z]{3,10})\s+(\S+)(?:\s+HTTP/\d(?:\.\d)?)?\s*$")
+_REASON = re.compile(r"^\s*(?:OK|Created|Accepted|No Content|Moved Permanently|Found|See Other|Not Modified|Bad Request|"
+                     r"Unauthorized|Forbidden|Not Found|Method Not Allowed|Conflict|Gone|Unprocessable (?:Entity|Content)|"
+                     r"Too Many Requests|Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)\b[ \t:;,.-]*")
+
+
+def _placeholders(line):
+    def swap(m):
+        inner = m.group(1).strip()
+        name = re.split(r"[\s/]", inner, 1)[0].lower()
+        words = inner.lower().split()
+        if inner.endswith("/") or (name in _TAGS and (len(words) == 1 or words[1] in _BOOLEAN)):
+            return m.group(0)             # markup: <b>, <br/>, <input disabled>. <address removed> is a placeholder.
+        if re.search(r"</%s\s*>" % re.escape(name), line, re.I):
+            return m.group(0)             # an element with its closing tag is data, not a placeholder
+        return "[REDACTED]"
+    return _ANGLE.sub(swap, line)
+
+
+def house_style(text):
+    """Rewrite the ways a person annotates printed proof into plain HTTP.
+
+    Returns (text, origin): origin[n] is the line of the given text that line
+    n of the result came from, both counted from 0.
+
+    'GET /a -> 404 "not found"' becomes a request line, a status line and a
+    body line; '-> HTTP/2 200 OK  (empty body)' becomes a status line; a note
+    after a request line is dropped; a placeholder in angle brackets becomes a
+    redaction mark.
+    """
+    out, origin = [], []
+
+    def emit(line, n):
+        out.append(line)
+        origin.append(n)
+
+    remark = 0                                       # depth of a remark in brackets that runs over lines
+    for n, line in enumerate(text.split("\n")):
+        if remark:
+            remark += line.count("(") - line.count(")")
+            remark = max(remark, 0) if line.strip() else 0
+            continue
+        noted = _REMARK_AFTER_DATA.match(line)
+        if noted:                                    # {"ok":true}   (the record was saved; ...
+            line = noted.group(1)
+            remark = max(noted.group(2).count("(") + 1 - noted.group(2).count(")"), 0)
+        arrow = _ARROW.match(line)
+        if arrow:
+            before, status, rest = arrow.group(1), arrow.group(2), _REASON.sub("", arrow.group(3), 1).strip()
+            noted = _REMARK_AFTER_DATA.match(rest)
+            if noted:                                # -> 200 {"ok":true}   (the same answer as before; ...
+                rest = noted.group(1)
+                remark = max(noted.group(2).count("(") + 1 - noted.group(2).count(")"), 0)
+            request = _REQUESTISH.match(before)
+            if request:
+                if out and out[-1].strip():
+                    emit("", n)                      # a request written on one line starts a new exchange
+                emit("%s %s HTTP/1.1" % (request.group(1), _placeholders(request.group(2))), n)
+            elif before.strip():
+                emit(_placeholders(before), n)
+            emit("HTTP/1.1 %s" % status, n)
+            parts = [p for p in _HEADER_GAP.split(rest) if p.strip()] if rest else []
+            while parts and _HEADERISH.match(parts[0]):
+                emit(_placeholders(parts.pop(0).strip()), n)       # headers written after the status, on its line
+            if parts:
+                emit("", n)
+                emit(_placeholders("   ".join(parts)), n)
+            continue
+        noted = _NOTED_REQUEST.match(line)
+        if noted:
+            line = noted.group(1)
+        emit(_placeholders(line), n)
+    return "\n".join(out), origin
+
+
+_WORD = re.compile(r"(?<![\w/\\.@=:\"'-])[A-Za-z][a-z'\u2019-]*(?![\w/\\@=\"'(])")
+
+
+def is_narration(line):
+    """True for a line that reads as the author's sentence and not as captured data."""
+    s = line.strip()
+    if not s or s[0] in "{[<\"" or re.match(r"^[\w.-]+\s*[=:]\s*\S+$", s):
+        return False
+    if s.startswith("(") and s.endswith(")"):
+        return True                        # a remark in brackets
+    # Judge the part before the first quoted or bracketed value: 'The owner then renamed group 23 to "x"'
+    # is a sentence, whatever is quoted inside it.
+    lead = re.split(r"[{\[<\"]", s, 1)[0]
+    words = _WORD.findall(lead)
+    letters = sum(c.isalpha() or c == " " for c in lead)
+    return len(words) >= 4 and letters * 10 >= len(lead) * 7
+
+
+_FIELD_SPLIT = re.compile(r',(?=\s*"[^"\\]{1,80}"\s*:)')
+_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+
+
+def _whole_fields(skipped):
+    """True when text passed over between two printed fields is whole sibling fields of the same object."""
+    return _gap_state(_STRING.sub("", skipped)) == 1
+
+
+_KEY_NEXT = re.compile(r'\s*"[^"\\]{1,80}"\s*:')
+
+
+def _pieces(text):
+    """Split printed JSON at the places where fields can have been left out.
+
+    Yields ("lit", text) and the links between them: "comma" before a field
+    name, "open" after an opening bracket, "close" before a closing one.
+    """
+    out, cur, i, quoted = [], "", 0, False
+    while i < len(text):
+        ch = text[i]
+        if quoted:
+            cur += ch
+            if ch == "\\" and i + 1 < len(text):
+                cur += text[i + 1]
+                i += 1
+            elif ch == '"':
+                quoted = False
+        elif ch == '"':
+            quoted = True
+            cur += ch
+        elif ch == "," and _KEY_NEXT.match(text, i + 1):
+            if cur.strip():
+                out.append(("lit", cur))
+            out.append(("comma",))
+            cur = ""
+        elif ch in "{[":
+            cur += ch
+            if ch == "{" and _KEY_NEXT.match(text, i + 1):
+                out.append(("lit", cur))
+                out.append(("open",))
+                cur = ""
+        elif ch in "}]":
+            if cur.strip():
+                out.append(("lit", cur))
+            if out and out[-1][0] == "lit":
+                out.append(("close",))
+            out.append(("lit", ch))
+            cur = ""
+        else:
+            cur += ch
+        i += 1
+    if cur.strip():
+        out.append(("lit", cur))
+    return out
+
+
+def shortened(frag, hay):
+    """Is a printed line the capture with some fields left out?  hay is the body after squash_w.
+
+    Returns None when it is not, "marked" when every place where fields were
+    left out carries a mark, and "unmarked" when at least one does not. The
+    printed fields must be in the capture in this order and inside the same
+    objects, with only whole sibling fields passed over, so a changed value,
+    a field of a child object or fields taken from two records are not excused.
+    """
+    if not _KEY_NEXT.search(frag):
+        return None
+    tokens, seen, last = [], "", 0                 # ("lit", text) | ("string",) | ("field",) | ("comma",) | ("open",) | ("close",)
+    for mark in list(MARK_BODY.finditer(frag)) + [None]:
+        before = frag[last:mark.start() if mark else len(frag)]
+        seen += before
+        inside = bool(mark) and len(re.findall(r'(?<!\\)"', seen)) % 2 == 1
+        if tokens and tokens[-1] == ("field",):
+            before = before.lstrip().lstrip(",")
+        if mark and not inside:
+            before = before.rstrip().rstrip(",")
+        if tokens and tokens[-1] == ("string",):
+            # the rest of the string the mark stood in, up to and with its closing quote, is one piece
+            end = re.match(r'(?:[^"\\]|\\.)*"', before)
+            if end:
+                tokens.append(("lit", end.group(0)))
+                before = before[end.end():]
+                if before.startswith(",") and _KEY_NEXT.match(before, 1):
+                    tokens.append(("comma",))
+                    before = before[1:]
+                elif before[:1] in ("}", "]"):
+                    tokens.append(("close",))
+        tokens.extend(_pieces(before))
+        if mark:
+            tokens.append(("string",) if inside else ("field",))
+            last = mark.end()
+    tokens = [("lit", squash_w(t[1])) if t[0] == "lit" else t for t in tokens]
+    tokens = [t for t in tokens if t[0] != "lit" or t[1]]
+    literals = [n for n, t in enumerate(tokens) if t[0] == "lit"]
+    if len(literals) < 2 or not any(t[0] in ("comma", "field", "open", "close") for t in tokens):
+        return None
+    # Closing brackets after the last mark say nothing: the mark stands for whatever came before them.
+    stop = len(tokens)
+    fields = [n for n, t in enumerate(tokens) if t == ("field",)]
+    if fields and all(not tokens[n][1].strip("}],") for n in literals if n > fields[-1]):
+        stop = fields[-1]
+
+    def scan(lit, begin, good):
+        nxt, tries = hay.find(lit, begin), 0
+        while nxt != -1 and tries < 400:
+            verdict = good(nxt)
+            if verdict:
+                return nxt
+            if verdict is None:
+                return -1                          # the search left the record it began in
+            nxt, tries = hay.find(lit, nxt + 1), tries + 1
+        return -1
+
+    def state(text):
+        got = _gap_state(_STRING.sub("", text))
+        return True if got == 1 else (None if got == -1 else False)
+
+    def attempt(start):
+        pos, link, unmarked = start + len(tokens[literals[0]][1]), None, False
+        for at in range(literals[0] + 1, stop):
+            token = tokens[at]
+            if token[0] != "lit":
+                link = "field" if "field" in (link, token[0]) else token[0]
+                continue
+            lit, found, skipped = token[1], -1, False
+            if link is None:
+                found = pos if hay.startswith(lit, pos) else -1
+            elif link == "string":
+                nxt = hay.find(lit, pos)
+                if nxt != -1 and not re.search(r'(?<!\\)"', hay[pos:nxt]):
+                    found = nxt
+            elif link == "field":
+                found = pos if hay.startswith(lit, pos) else scan(lit, pos, lambda n: state(hay[pos:n]))
+            elif link == "comma":
+                if hay[pos:pos + 1] != ",":
+                    return None
+                if hay.startswith(lit, pos + 1):
+                    found = pos + 1
+                else:
+                    found, skipped = scan(lit, pos + 2, lambda n: state(hay[pos + 1:n - 1]) if hay[n - 1] == "," else
+                                          (None if state(hay[pos:n]) is None else False)), True
+            elif link == "open":
+                if hay.startswith(lit, pos):
+                    found = pos
+                else:
+                    found, skipped = scan(lit, pos + 1, lambda n: state(hay[pos:n - 1]) if hay[n - 1] == "," else
+                                          (None if state(hay[pos:n]) is None else False)), True
+            elif link == "close":
+                if hay.startswith(lit, pos):
+                    found = pos
+                elif hay[pos:pos + 1] == ",":
+                    found, skipped = scan(lit, pos + 1, lambda n: state(hay[pos + 1:n])), True
+            if found == -1:
+                return None
+            unmarked = unmarked or skipped
+            pos, link = found + len(lit), None
+        if _is_word(hay[pos - 1:pos]) and _is_word(hay[pos:pos + 1]):
+            return None                            # "count":1 is not "count":10
+        return "unmarked" if unmarked else "marked"
+
+    first = tokens[literals[0]][1]
+    start, tries = hay.find(first), 0
+    while start != -1 and tries < 3000:
+        if not (_is_word(hay[start]) and start and _is_word(hay[start - 1])):
+            result = attempt(start)
+            if result:
+                return result
+        start, tries = hay.find(first, start + 1), tries + 1
+    return None
+
+
+def first_difference(frag, hay):
+    """Where a printed line stops agreeing with captured text: (last agreed text, what the capture has next).
+
+    Returns None when not even the start of the line is in the capture.
+    """
+    part = next((p for p in MARK_BODY.split(squash_w(frag).replace(BREAK, "")) if len(p) >= 4), "")
+    flat = hay.replace(BREAK, "")
+    if len(part) < 8:
+        return None
+    low, high = 0, len(part)
+    while low < high:                      # the longest start of the line that the capture holds
+        mid = (low + high + 1) // 2
+        if part[:mid] in flat:
+            low = mid
+        else:
+            high = mid - 1
+    if low < 6 or low == len(part):
+        return None
+    at = flat.find(part[:low]) + low
+    return part[max(0, low - 24):low], part[low:low + 28], flat[at:at + 28]
+
+
 def _wild(text, marks, squash=False):
     """Compile text with redaction marks as gaps. Returns None when there is no mark."""
     if not marks.search(text):
@@ -57,6 +360,8 @@ def value_matches(written, captured, marks=MARK_BODY, wrapped=False, name=""):
     a, b = _header_form(name, written), _header_form(name, captured)
     if a == b or (wrapped and len(a) >= 20 and b.startswith(a)):
         return True
+    if name.lower() in ("content-type", "accept") and ";" not in a and b.split(";")[0] == a:
+        return True                        # the media type printed without its parameters
     rx = _wild(a, marks)
     return bool(rx and (rx.fullmatch(b) or (wrapped and rx.match(b))))
 

@@ -240,6 +240,9 @@ def read_pdf(path):
                     mono = sum(len(s.get("text", "").strip()) for s in spans
                                if (s.get("flags", 0) & 8) or MONO.search(s.get("font", "")))
                     this = "code" if chars and mono >= 0.6 * chars else "prose"
+                    if not chars and kind == "code":
+                        buf.append("")       # an empty line inside printed proof does not end it
+                        continue
                     if this != kind:
                         if buf and kind:
                             blocks.append(Block(kind, "\n".join(buf), "page %d" % page_no))
