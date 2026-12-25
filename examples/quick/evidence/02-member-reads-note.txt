@@ -1,0 +1,10 @@
+GET /api/notes/1041 HTTP/1.1
+Host: app.example.test
+Authorization: Bearer [REDACTED]
+Accept: application/json
+
+HTTP/1.1 200 OK
+Date: Tue, 06 Jan 2026 09:14:22 GMT
+Content-Type: application/json
+
+{"id":1041,"owner_id":17,"title":"Payroll notes","body":"Synthetic text for the demonstration."}

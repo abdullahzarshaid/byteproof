@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="474" viewBox="0 0 940 474" role="img" aria-label="Terminal output of byteproof report: FAIL with two blockers, BP302 and BP305">
+<rect width="100%" height="100%" rx="10" fill="#0d1117"/>
+<circle cx="24" cy="20" r="6" fill="#ff5f56"/><circle cx="44" cy="20" r="6" fill="#ffbd2e"/><circle cx="64" cy="20" r="6" fill="#27c93f"/>
+<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" fill="#c9d1d9" xml:space="preserve">
+<text x="22" y="62" fill="#8ab4f8" font-weight="bold">$ byteproof report report.md -e evidence/</text>
+<text x="22" y="82"></text>
+<text x="22" y="102">ByteProof 0.1.0   engagement: quick</text>
+<text x="22" y="122"></text>
+<text x="22" y="142">Evidence   2 file(s), 2 HTTP exchange(s)</text>
+<text x="22" y="162">Report     report.md: 2 request(s) printed as proof, 0 matched a capture in full</text>
+<text x="22" y="182"></text>
+<text x="22" y="202" fill="#ff6b6b" font-weight="bold">FAIL   2 blocker(s), 0 warning(s)</text>
+<text x="22" y="222"></text>
+<text x="22" y="242" fill="#ff6b6b" font-weight="bold">BLOCKERS</text>
+<text x="22" y="262" fill="#ffa94d">  BP302  A status printed in the report was never returned for that request</text>
+<text x="22" y="282">         GET /api/admin/users: The report prints 200. The evidence shows 403 in evidence/01-member-</text>
+<text x="22" y="302">         requests-user-list.txt #1.</text>
+<text x="22" y="322">         at report.md, line 27</text>
+<text x="22" y="342" fill="#ffa94d">  BP305  Body text printed in the report is not in the evidence</text>
+<text x="22" y="362">         GET /api/notes/1041: response body line &#x27;&quot;owner_email&quot;: &quot;user.a@example.test&quot;,&#x27; (compared</text>
+<text x="22" y="382">         with evidence/02-member-reads-note.txt #1)</text>
+<text x="22" y="402">         at report.md, line 19</text>
+<text x="22" y="422"></text>
+<text x="22" y="442">Checked      report, secrets</text>
+</g>
+</svg>

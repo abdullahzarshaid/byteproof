@@ -1,0 +1,10 @@
+GET /api/admin/users HTTP/1.1
+Host: app.example.test
+Authorization: Bearer [REDACTED]
+Accept: application/json
+
+HTTP/1.1 403 Forbidden
+Date: Tue, 06 Jan 2026 10:02:41 GMT
+Content-Type: application/json
+
+{"error":"forbidden"}

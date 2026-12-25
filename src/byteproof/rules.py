@@ -1,0 +1,151 @@
+"""The rule catalogue and the result record.
+
+Every rule has a fixed identifier so a result can be cited, discussed and
+silenced by name. A blocker fails the verdict. A warning is a place where a
+person should look. An info line is a statement of what was or was not checked.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, asdict
+
+BLOCK, WARN, INFO = "blocker", "warning", "info"
+
+RULES = {
+    # integrity
+    "BP101": (BLOCK, "integrity", "The ledger chain is broken"),
+    "BP102": (BLOCK, "integrity", "An evidence file changed after it was sealed"),
+    "BP103": (BLOCK, "integrity", "A sealed evidence file is missing"),
+    "BP104": (BLOCK, "integrity", "Evidence used by a finding was never sealed"),
+    "BP105": (WARN, "integrity", "No ledger was found, so integrity was not checked"),
+    "BP106": (INFO, "integrity", "An evidence file is present but not sealed"),
+    # findings against evidence
+    "BP201": (BLOCK, "findings", "A confirmed finding has no evidence"),
+    "BP202": (BLOCK, "findings", "An evidence file is missing or outside the evidence folder"),
+    "BP203": (BLOCK, "findings", "The evidence holds no readable request with a response"),
+    "BP204": (BLOCK, "findings", "Every response in the evidence is a refusal"),
+    "BP205": (WARN, "findings", "The evidence holds only error responses"),
+    "BP206": (WARN, "findings", "One capture is the only proof of more than one finding"),
+    "BP207": (WARN, "findings", "A response in the evidence looks like a sign-in page"),
+    "BP208": (BLOCK, "findings", "A stated expectation is not met by the capture"),
+    "BP209": (BLOCK, "findings", "A finding is marked fixed without retest evidence"),
+    "BP210": (BLOCK, "findings", "The retest evidence is a copy of the original evidence"),
+    "BP211": (WARN, "findings", "The retest capture is not dated after the original"),
+    "BP212": (WARN, "findings", "The retest shows the same successful response as the original"),
+    "BP213": (BLOCK, "findings", "A stated count differs from the evidence"),
+    "BP214": (BLOCK, "findings", "The finding rests only on content typed in by its author"),
+    "BP215": (WARN, "findings", "The affected asset does not appear in the finding's own evidence"),
+    "BP216": (BLOCK, "findings", "The finding record is incomplete or malformed"),
+    # report against evidence
+    "BP301": (BLOCK, "report", "A request printed in the report is not in the evidence"),
+    "BP302": (BLOCK, "report", "A status printed in the report was never returned for that request"),
+    "BP303": (BLOCK, "report", "A response header printed in the report is not in the matching capture"),
+    "BP304": (WARN, "report", "A request header printed in the report is not in the matching capture"),
+    "BP305": (BLOCK, "report", "Body text printed in the report is not in the evidence"),
+    "BP306": (WARN, "report", "Body text was found, but in a different capture"),
+    "BP307": (WARN, "report", "The request was captured without a response"),
+    "BP308": (WARN, "report", "The report names a finding that is not in the register"),
+    "BP309": (WARN, "report", "A confirmed finding does not appear in the report"),
+    "BP310": (INFO, "report", "The report holds no proof blocks to check"),
+    # coverage
+    "BP401": (BLOCK, "coverage", "An endpoint on the surface map has no disposition"),
+    "BP402": (BLOCK, "coverage", "An endpoint is marked tested but no capture reaches it"),
+    "BP403": (BLOCK, "coverage", "A waiver has no reason or no named authority"),
+    "BP404": (BLOCK, "coverage", "An endpoint is still open"),
+    "BP405": (BLOCK, "coverage", "A coverage row points to a finding that is not in the register"),
+    "BP406": (WARN, "coverage", "An endpoint seen in the evidence is not on the surface map"),
+    "BP407": (WARN, "coverage", "A coverage row names an endpoint that is not on the surface map"),
+    # scoring
+    "BP501": (BLOCK, "scoring", "The CVSS score does not follow from the vector"),
+    "BP502": (BLOCK, "scoring", "The severity label does not follow from the score"),
+    "BP503": (BLOCK, "scoring", "The CVSS vector is not valid"),
+    "BP504": (INFO, "scoring", "A CVSS 4.0 vector was recognised but not scored"),
+    # scope
+    "BP601": (BLOCK, "scope", "A capture was taken against a host outside the scope"),
+    "BP602": (BLOCK, "scope", "A finding names an asset outside the scope"),
+    "BP603": (WARN, "scope", "A capture is dated outside the test window"),
+    # secrets
+    "BP701": (BLOCK, "secrets", "The report holds a secret-shaped string"),
+    "BP702": (WARN, "secrets", "The evidence holds a secret-shaped string"),
+}
+
+GROUPS = ("integrity", "findings", "report", "coverage", "scoring", "scope", "secrets")
+
+
+@dataclass
+class Result:
+    rule: str
+    subject: str
+    message: str
+    where: str = ""
+    level: str = ""
+
+    def __post_init__(self):
+        if not self.level:
+            self.level = RULES[self.rule][0]
+
+    @property
+    def group(self):
+        return RULES[self.rule][1]
+
+    @property
+    def title(self):
+        return RULES[self.rule][2]
+
+    def to_dict(self):
+        d = asdict(self)
+        d["group"] = self.group
+        d["title"] = self.title
+        return d
+
+
+# Why each rule exists and what to do about it. Shown by 'byteproof explain'.
+EXPLAIN = {
+    "BP101": "A ledger line was removed, reordered or rewritten. Restore the ledger from your copy; do not reseal over it.",
+    "BP102": "The file no longer matches the hash recorded when it was sealed. Restore the original capture. If the change is legitimate, seal again with --accept-changes, which records the replacement instead of hiding it.",
+    "BP103": "A file that was sealed has been deleted or moved. Put it back at the recorded path.",
+    "BP104": "A finding leans on a file that was added after sealing. Run 'byteproof seal' so the file gets a recorded hash.",
+    "BP105": "Without a ledger nobody can tell whether a capture was edited after the test. Run 'byteproof seal'.",
+    "BP106": "New files are in the evidence folder. Seal them when they are final.",
+    "BP201": "A confirmed finding must point to at least one capture.",
+    "BP202": "The path in the register does not lead to a file under the evidence folder. Fix the path or add the file.",
+    "BP203": "None of the listed files could be read as a request with its response. Supported: raw HTTP text, curl verbose output, HAR and Burp XML. A screenshot or a note is not checked.",
+    "BP204": "All responses are 401, 403 or redirects to sign-in. That is what a working control looks like. Either the wrong capture is attached or the finding did not reproduce. If a refusal really is the proof, say so with an 'expect' entry.",
+    "BP205": "All responses are refusals, 404 or server errors. Check that the capture shows what the finding says. If an error is the finding, state it with an 'expect' entry.",
+    "BP206": "Two findings rest on one and the same capture. That can be right, but it is also what a copied proof looks like.",
+    "BP207": "A 200 response that carries a password field is usually the sign-in page served to an expired session, not the protected resource.",
+    "BP208": "The register states what the capture should show, and the capture shows something else. The message gives the observed value.",
+    "BP209": "Fixed and Not Fixed are test results. Attach a retest capture under retest.evidence.",
+    "BP210": "The retest file is byte for byte an original capture, so nothing was retested.",
+    "BP211": "A retest has to come after the original test. Check the Date headers of both captures.",
+    "BP212": "The request that worked before still returns the same success status. State with retest.expect what changed, or the finding is not fixed.",
+    "BP213": "A number in the finding was recomputed from the captures and differs. Use the computed number.",
+    "BP214": "The only captures behind the finding were typed into the ledger by the author rather than imported from a capture file. Import the real capture.",
+    "BP215": "The finding names one host and the evidence was captured against another.",
+    "BP216": "Give the finding an id and one of the supported statuses.",
+    "BP301": "The report shows a request that no capture contains. Either the capture is missing from the evidence folder or the request was written from memory. Use 'byteproof quote' to copy the real one.",
+    "BP302": "The report shows a status code that the evidence never recorded for this request. This is the most damaging kind of error in a report: the proof says something that did not happen.",
+    "BP303": "A response header in the report is absent from the capture or has a different value.",
+    "BP304": "A request header in the report is absent from the capture or has a different value. Redacted values written as [REDACTED] are accepted.",
+    "BP305": "A line of body text in the report occurs in no capture at all. Whitespace is ignored and marks such as [REDACTED] and ... are accepted, so this is a real difference in content.",
+    "BP306": "The line exists in the evidence, but in another capture than the one the request belongs to. Check that the right response is shown.",
+    "BP307": "The capture has the request without its response, so the printed status cannot be checked.",
+    "BP308": "The report mentions a finding id that the register does not hold.",
+    "BP309": "A finding with a live status is not mentioned in the report.",
+    "BP310": "Nothing in the report could be checked. In Markdown put proof in fenced code blocks; in Word use a monospace font or a code style.",
+    "BP401": "The endpoint was found at the start of the test and nothing says what happened to it.",
+    "BP402": "A row says tested, and no listed capture holds a request to that endpoint with a response. A claim of coverage needs a capture just as a finding does.",
+    "BP403": "Leaving an endpoint untested is a decision. Record why, and who allowed it.",
+    "BP404": "The endpoint is marked as a gap or still pending. The test is not complete.",
+    "BP405": "The row points to a finding id that does not exist.",
+    "BP406": "The evidence shows requests to an endpoint that is not on the surface map, so the map is not the full surface.",
+    "BP407": "The coverage file holds a row for an endpoint the surface map does not list.",
+    "BP501": "The score was recomputed from the vector with the published equations and differs.",
+    "BP502": "The severity word does not match the score band.",
+    "BP503": "The vector has a missing or invalid metric.",
+    "BP504": "CVSS 4.0 scoring is not built in yet.",
+    "BP601": "A request went to a host that is not in the declared scope. Remove the capture from the pack and check the authorisation.",
+    "BP602": "The finding is filed against a host outside the declared scope.",
+    "BP603": "The capture carries a date outside the agreed test window.",
+    "BP701": "The report contains what looks like a live token, key or session value. Only the first characters are shown here.",
+    "BP702": "A capture contains what looks like a live token, key or session value. Redact before the evidence is shared. With \"external\": true in the configuration this becomes a blocker.",
+}

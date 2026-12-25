@@ -1,0 +1,290 @@
+"""Command line for ByteProof."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import __version__, checks, cvss, document, engine, evidence, match, render
+from .rules import EXPLAIN, GROUPS, RULES
+
+EPILOG = """\
+examples:
+  byteproof demo                         see it catch a report that states things the evidence does not
+  byteproof report report.md -e evidence check one report against one evidence folder
+  byteproof init myjob                   start an engagement folder
+  byteproof seal myjob                   record a hash for every evidence file
+  byteproof check myjob                  run every check and print the verdict
+  byteproof quote myjob evidence/a.txt   print a capture exactly as recorded, ready to paste
+  byteproof explain BP302                what a rule means and what to do about it
+
+exit codes: 0 no blocker, 1 at least one blocker, 2 the input could not be read
+"""
+
+
+def _emit(verdict, args):
+    body = render.FORMATS[args.format](verdict)
+    if args.out:
+        Path(args.out).write_text(body, encoding="utf-8", newline="\n")
+        print("%s   %d blocker(s), %d warning(s)   written to %s" % (
+            verdict["verdict"], verdict["blockers"], verdict["warnings"], args.out))
+    else:
+        sys.stdout.write(body)
+    return 0 if verdict["verdict"] == "PASS" else 1
+
+
+def cmd_check(args):
+    ctx = engine.load(args.dir)
+    only = [g.strip() for g in args.only.split(",")] if args.only else None
+    if only and set(only) - set(GROUPS):
+        print("unknown check group: %s (choose from %s)" % (", ".join(sorted(set(only) - set(GROUPS))), ", ".join(GROUPS)),
+              file=sys.stderr)
+        return 2
+    verdict = engine.run(ctx, only=only, strict=args.strict)
+    if args.record:
+        Path(args.record).write_text(render.as_json(verdict), encoding="utf-8", newline="\n")
+    return _emit(verdict, args)
+
+
+def cmd_report(args):
+    report, ev = Path(args.report), Path(args.evidence)
+    if not report.is_file():
+        print("report not found: %s" % report, file=sys.stderr)
+        return 2
+    if not ev.is_dir():
+        print("evidence folder not found: %s" % ev, file=sys.stderr)
+        return 2
+    ctx = engine.Context(ev.resolve().parent)
+    ctx.index = evidence.build_index(ctx.base, ev)
+    try:
+        ctx.document = document.read_document(report)
+    except (RuntimeError, ValueError, OSError, KeyError) as exc:
+        print("the report could not be read: %s" % exc, file=sys.stderr)
+        return 2
+    ctx.report_path, ctx.report_name = report, report.name
+    verdict = engine.run(ctx, only=["report", "secrets"], strict=args.strict)
+    return _emit(verdict, args)
+
+
+def cmd_init(args):
+    base = Path(args.dir)
+    (base / "evidence").mkdir(parents=True, exist_ok=True)
+    made = []
+    templates = {
+        engine.CONFIG_NAME: {
+            "name": base.resolve().name,
+            "evidence": "evidence",
+            "scope": {"hosts": ["app.example.test"], "window": {"start": "2026-01-05", "end": "2026-01-16"}},
+            "external": False,
+            "ignore": [],
+        },
+        "findings.json": {"findings": []},
+        "surface.json": {"endpoints": []},
+        "coverage.json": {"rows": []},
+    }
+    for name, content in templates.items():
+        path = base / name
+        if not path.exists():
+            path.write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8", newline="\n")
+            made.append(name)
+    print("engagement folder ready: %s" % base)
+    print("created: %s" % (", ".join(made) if made else "nothing (files already present)"))
+    print("next: put captures in %s, then run 'byteproof seal %s' and 'byteproof check %s'" % (
+        base / "evidence", base, base))
+    return 0
+
+
+def cmd_seal(args):
+    ctx = engine.load(args.dir)
+    if ctx.ledger_problems:
+        print("the ledger is damaged and was not touched:", file=sys.stderr)
+        for p in ctx.ledger_problems:
+            print("  " + p, file=sys.stderr)
+        return 1
+    summary = engine.seal(ctx, accept_changes=args.accept_changes)
+    print("sealed %d new file(s); ledger now holds %d line(s)" % (len(summary["added"]), summary["entries"]))
+    for key in summary["replaced"]:
+        print("  replacement recorded: %s" % key)
+    for key in summary["changed_not_sealed"]:
+        print("  CHANGED since sealing, left as it is: %s" % key)
+    print("ledger head: %s" % summary["head"])
+    print("Keep a copy of the head line somewhere the evidence author cannot edit.")
+    return 1 if summary["changed_not_sealed"] else 0
+
+
+def cmd_quote(args):
+    ctx = engine.load(args.dir)
+    key = ctx.index.resolve(args.capture)
+    if key is None:
+        print("capture not found under the evidence folder: %s" % args.capture, file=sys.stderr)
+        return 2
+    exchanges = ctx.index.effective(key)
+    if not exchanges:
+        print("no HTTP exchange could be read from %s" % key, file=sys.stderr)
+        return 2
+    if args.exchange:
+        if not 1 <= args.exchange <= len(exchanges):
+            print("%s holds %d exchange(s)" % (key, len(exchanges)), file=sys.stderr)
+            return 2
+        exchanges = [exchanges[args.exchange - 1]]
+    sys.stdout.write("\n".join(e.as_text(redact=not args.raw) for e in exchanges))
+    return 0
+
+
+def cmd_list(args):
+    ctx = engine.load(args.dir)
+    rows = [e for e in ctx.index.exchanges
+            if (not args.method or e.method == args.method.upper())
+            and (not args.path or args.path in e.target)
+            and (not args.status or e.status == args.status)]
+    for e in rows:
+        print("%-7s %-50s %s  %s" % (e.method or "-", e.target[:50] or "-", e.status if e.status is not None else "---", e.label()))
+    print("%d exchange(s)" % len(rows))
+    return 0
+
+
+def cmd_surface(args):
+    ctx = engine.load(args.dir)
+    in_scope = (lambda h: match.host_in_scope(h, ctx.scope_hosts)) if ctx.scope_hosts else None
+    seen = checks.observed_endpoints(ctx.index, in_scope)
+    doc = {"endpoints": [{"method": m, "path": p.replace("{}", "{id}")} for (m, p) in sorted(seen)]}
+    sys.stdout.write(json.dumps(doc, indent=2) + "\n")
+    print("%d endpoint(s) seen in the evidence. This is a draft: the surface map should come from "
+          "reconnaissance at the start of the test, not from what happened to be tested." % len(seen), file=sys.stderr)
+    return 0
+
+
+def cmd_cvss(args):
+    kind, calc = cvss.scores(args.vector)
+    if kind is None or (kind != "4" and not calc):
+        print("not a valid CVSS 2.0, 3.0 or 3.1 vector", file=sys.stderr)
+        return 2
+    if kind == "4":
+        print("CVSS 4.0 vector recognised; scoring 4.0 is not built in")
+        return 0
+    for label, score in calc.items():
+        print("%-13s %4.1f  %s" % (label, score, match.band(kind, score)))
+    return 0
+
+
+def cmd_rules(_args):
+    for rid, (level, group, title) in RULES.items():
+        print("%s  %-8s %-9s %s" % (rid, level, group, title))
+    return 0
+
+
+def cmd_explain(args):
+    rid = args.rule.upper()
+    if rid not in RULES:
+        print("unknown rule %s; run 'byteproof rules' for the list" % rid, file=sys.stderr)
+        return 2
+    level, group, title = RULES[rid]
+    print("%s  (%s, %s)\n%s\n\n%s" % (rid, level, group, title, EXPLAIN[rid]))
+    return 0
+
+
+def cmd_demo(args):
+    from . import demo
+    return demo.run(args.dir, keep=True)
+
+
+def cmd_mcp(args):
+    from . import mcp
+    return mcp.serve(args.dir)
+
+
+def build_parser():
+    p = argparse.ArgumentParser(
+        prog="byteproof", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=EPILOG,
+        description="Check security findings and reports against the captured evidence.")
+    p.add_argument("--version", action="version", version="byteproof " + __version__)
+    sub = p.add_subparsers(dest="cmd", metavar="command")
+
+    def out_opts(s):
+        s.add_argument("-f", "--format", choices=sorted(render.FORMATS), default="text")
+        s.add_argument("-o", "--out", help="write the result to a file")
+        s.add_argument("--strict", action="store_true", help="treat warnings as blockers")
+
+    s = sub.add_parser("check", help="run every check on an engagement folder")
+    s.add_argument("dir", nargs="?", default=".")
+    s.add_argument("--only", help="comma separated groups: " + ", ".join(GROUPS))
+    s.add_argument("--record", help="also write the full verdict record as JSON to this file")
+    out_opts(s)
+    s.set_defaults(func=cmd_check)
+
+    s = sub.add_parser("report", help="check one report against one evidence folder")
+    s.add_argument("report", help="report file: .md, .txt, .docx or .pdf")
+    s.add_argument("-e", "--evidence", required=True, help="folder that holds the captures")
+    out_opts(s)
+    s.set_defaults(func=cmd_report)
+
+    s = sub.add_parser("init", help="create an engagement folder")
+    s.add_argument("dir")
+    s.set_defaults(func=cmd_init)
+
+    s = sub.add_parser("seal", help="record a hash for every evidence file in the ledger")
+    s.add_argument("dir", nargs="?", default=".")
+    s.add_argument("--accept-changes", action="store_true",
+                   help="record a changed file as a replacement instead of refusing it")
+    s.set_defaults(func=cmd_seal)
+
+    s = sub.add_parser("quote", help="print a capture exactly as recorded, secrets masked")
+    s.add_argument("dir")
+    s.add_argument("capture")
+    s.add_argument("-n", "--exchange", type=int, help="which exchange in the file, counted from 1")
+    s.add_argument("--raw", action="store_true", help="do not mask credentials")
+    s.set_defaults(func=cmd_quote)
+
+    s = sub.add_parser("list", help="list the requests found in the evidence")
+    s.add_argument("dir", nargs="?", default=".")
+    s.add_argument("--method")
+    s.add_argument("--path", help="text the target must contain")
+    s.add_argument("--status", type=int)
+    s.set_defaults(func=cmd_list)
+
+    s = sub.add_parser("surface", help="print the endpoints seen in the evidence as a draft surface map")
+    s.add_argument("dir", nargs="?", default=".")
+    s.set_defaults(func=cmd_surface)
+
+    s = sub.add_parser("cvss", help="score a CVSS 2.0, 3.0 or 3.1 vector")
+    s.add_argument("vector")
+    s.set_defaults(func=cmd_cvss)
+
+    s = sub.add_parser("rules", help="list every rule")
+    s.set_defaults(func=cmd_rules)
+
+    s = sub.add_parser("explain", help="explain one rule")
+    s.add_argument("rule")
+    s.set_defaults(func=cmd_explain)
+
+    s = sub.add_parser("demo", help="write a small synthetic engagement and check it")
+    s.add_argument("dir", nargs="?", default="byteproof-demo")
+    s.set_defaults(func=cmd_demo)
+
+    s = sub.add_parser("mcp", help="serve the checks to an AI agent over the Model Context Protocol")
+    s.add_argument("dir", nargs="?", default=".")
+    s.set_defaults(func=cmd_mcp)
+    return p
+
+
+def main(argv=None):
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        except (ValueError, OSError):
+            pass
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not getattr(args, "func", None):
+        parser.print_help()
+        return 2
+    try:
+        return args.func(args)
+    except (OSError, ValueError) as exc:
+        print("error: %s" % exc, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

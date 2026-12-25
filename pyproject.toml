@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "byteproof"
+version = "0.1.0"
+description = "Check security findings and reports against the captured evidence. The claim is not the proof."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Abdullah Bin Zarshaid" }]
+keywords = ["security", "penetration-testing", "pentest-report", "evidence", "cvss", "mcp", "appsec", "ai-agents"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Information Technology",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Topic :: Security",
+]
+dependencies = []
+
+[project.optional-dependencies]
+pdf = ["pymupdf>=1.23"]
+
+[project.urls]
+Homepage = "https://github.com/abdullahzarshaid/byteproof"
+Documentation = "https://github.com/abdullahzarshaid/byteproof/tree/main/docs"
+Issues = "https://github.com/abdullahzarshaid/byteproof/issues"
+
+[project.scripts]
+byteproof = "byteproof.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
