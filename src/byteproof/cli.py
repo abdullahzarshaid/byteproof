@@ -189,6 +189,15 @@ def cmd_demo(args):
     return demo.run(args.dir, keep=True)
 
 
+def cmd_bench(args):
+    from . import bench
+    summary = bench.run(keep=args.keep, quiet=bool(args.json))
+    if args.json:
+        import json
+        print(json.dumps(summary, indent=2))
+    return 0 if summary["baseline"] == "PASS" else 1
+
+
 def cmd_mcp(args):
     from . import mcp
     return mcp.serve(args.dir)
@@ -261,6 +270,11 @@ def build_parser():
     s = sub.add_parser("demo", help="write a small synthetic engagement and check it")
     s.add_argument("dir", nargs="?", default="byteproof-demo")
     s.set_defaults(func=cmd_demo)
+
+    s = sub.add_parser("bench", help="plant known false statements one at a time and count how many are caught")
+    s.add_argument("--keep", metavar="DIR", help="keep every changed copy in this folder")
+    s.add_argument("--json", action="store_true", help="print the result as JSON")
+    s.set_defaults(func=cmd_bench)
 
     s = sub.add_parser("mcp", help="serve the checks to an AI agent over the Model Context Protocol")
     s.add_argument("dir", nargs="?", default=".")

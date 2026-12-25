@@ -44,8 +44,23 @@ curl output, HAR files and Burp Suite XML exports.
 | CVSS 8.1, High | The vector gives 6.5, Medium | BP501, BP502 |
 | Evidence unchanged since the test | A capture was edited after it was sealed | BP102 |
 
-There are 48 rules in seven groups. `byteproof rules` lists them and `byteproof explain BP302`
+There are 51 rules in seven groups. `byteproof rules` lists them and `byteproof explain BP302`
 says what one means and what to do. The full list is in [docs/RULES.md](docs/RULES.md).
+
+## How much does it catch
+
+`byteproof bench` plants one false statement at a time in a clean synthetic engagement (a changed
+status code, one digit in a response body, a raised count, a missing retest, a coverage row with
+no capture, one edited byte in a capture) and checks each copy.
+
+| Cases | Blocked | Flagged with a warning | Missed |
+|---|---|---|---|
+| 52 | 43 | 6 | 3 |
+
+The three misses are deliberate entries: they are the limits listed under "What it does not do".
+The cases are built from this project's own demonstration, so the number shows what the checks
+cover and protects against regressions. It is not an independent evaluation. Every case and its
+outcome is in [docs/BENCHMARK.md](docs/BENCHMARK.md).
 
 ## Why this exists
 
@@ -145,7 +160,12 @@ Setup for common clients and a system prompt line are in [docs/AGENTS.md](docs/A
 ```
 
 Exit code 0 means no blocker, 1 means at least one, 2 means the input could not be read.
-`-f json`, `-f md` and `-f sarif` are available. The verdict record carries the ledger head and
+`-f json`, `-f md`, `-f sarif` and `-f html` are available. The HTML output is one self-contained
+page with no script and no remote resource, made to be read by the person who signs the report off:
+
+```bash
+byteproof check myjob -f html -o verdict.html
+``` The verdict record carries the ledger head and
 the hashes of the report and the register, so it can be filed with the job.
 
 ## What it does not do
@@ -156,6 +176,9 @@ the hashes of the report and the register, so it can be filed with the job.
   head where the author of the evidence cannot edit it.
 - It matches a request by method, host and target. If two accounts sent the same request, the
   text alone does not say which one the report shows. State it with an `expect` entry.
+- A statement made only in prose, with no request or response printed next to it, is not checked,
+  apart from counts and severities that the register declares.
+- A redaction mark is trusted. `"role": "[REDACTED]"` matches any value.
 - It reads HTTP. Screenshots, binary protocols and tool output without requests are hashed and
   sealed but not interpreted.
 - PDF text is read on a best effort basis. Markdown and Word are the reliable inputs.
@@ -168,7 +191,7 @@ the hashes of the report and the register, so it can be filed with the job.
 python -m unittest discover -s tests
 ```
 
-82 tests, standard library only, including the agent server over standard input and output.
+89 tests, standard library only, including the agent server over standard input and output.
 
 ## Background
 

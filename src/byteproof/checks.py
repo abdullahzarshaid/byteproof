@@ -466,11 +466,63 @@ def check_report(ctx):
                     r"(?<![\w-])%s(?![\w-])" % re.escape(fid), text):
                 out.append(Result("BP309", fid, "Status is %s; the id does not appear in the report." % status_of(f),
                                   where=ctx.report_name))
+        out += _prose_claims(ctx, doc, register)
     for item in match.cvss_in_text(text):
         if item["status"] == "mismatch":
             out.append(Result("BP501", item["vector"], "The report prints %s near this vector; the vector gives %s." % (
                 ", ".join(map(str, item["printed"])), " or ".join(map(str, item["computed"]))), where=ctx.report_name))
     ctx.stats["report"] = stats
+    return out
+
+
+_SEVERITY = re.compile(r"\b(?:severity|risk rating|rating)\b\s*(?:is|of|[:=\-|])?\s*\**\s*"
+                       r"(critical|high|medium|moderate|low|informational|info|none)\b", re.I)
+_SEV_ALIAS = {"moderate": "medium", "info": "informational"}
+
+
+def _prose_claims(ctx, doc, register):
+    """Counts and severities stated in the prose, against the register and the captures."""
+    out = []
+    prose = "\n".join(b.text for b in doc.blocks if not b.kind.startswith("code"))
+    flat = " ".join(prose.split())
+    for fid, f in register.items():
+        for spec in as_list(f.get("counts")):
+            words = " ".join(str(spec.get("statement") or "").split())
+            if len(words) < 8:
+                continue
+            actual, problem = _count(ctx, spec)
+            if problem or not isinstance(actual, (int, float)) or isinstance(actual, bool):
+                continue
+            for m in re.finditer(r"(?<![\w.,])(\d{1,3}(?:,\d{3})+|\d+)\s+%s" % re.escape(words), flat, re.I):
+                printed = int(m.group(1).replace(",", ""))
+                if printed != actual:
+                    out.append(Result("BP312", fid, "The report says %d %s; the captures hold %s." % (
+                        printed, words, actual), where=ctx.report_name))
+    if not register:
+        return out
+    rx = re.compile(r"(?<![\w-])(?:%s)(?![\w-])" % "|".join(re.escape(i) for i in sorted(register, key=len, reverse=True)))
+    current, done = None, set()
+    for block in doc.blocks:
+        if block.kind.startswith("code"):
+            continue
+        # Walk the block in reading order so an id and a severity on one line pair up.
+        events = [(m.start(), "id", m.group(0)) for m in rx.finditer(block.text)]
+        events += [(m.start(), "sev", m.group(1).lower()) for m in _SEVERITY.finditer(block.text)]
+        for _pos, kind, value in sorted(events):
+            if kind == "id":
+                current = value
+                continue
+            if current is None or current in done:
+                continue
+            done.add(current)
+            f = register[current]
+            recorded = str(f.get("severity") or "").strip().lower()
+            if not recorded and isinstance(f.get("score"), (int, float)):
+                recorded = match.band("3", f["score"]).lower()
+            printed = _SEV_ALIAS.get(value, value)
+            if recorded and _SEV_ALIAS.get(recorded, recorded) != printed:
+                out.append(Result("BP505", current, "The report says %s; the register says %s." % (
+                    printed.capitalize(), recorded.capitalize()), where="%s, %s" % (ctx.report_name, block.where)))
     return out
 
 

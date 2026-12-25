@@ -51,6 +51,7 @@ where a person should look, and an info line states what was or was not checked.
 | BP309 | warning | A confirmed finding does not appear in the report | A finding with a live status is not mentioned in the report. |
 | BP310 | info | The report holds no proof blocks to check | Nothing in the report could be checked. In Markdown put proof in fenced code blocks; in Word use a monospace font or a code style. |
 | BP311 | warning | Proof printed under a finding comes from a capture outside that finding's evidence | The request and the status exist in the evidence folder, but not in the captures listed for the finding this section describes. Either the capture is missing from the finding's evidence list, or the proof shown belongs to another account or another test. This is how a report ends up showing an administrator's response as if a member had received it. |
+| BP312 | blocker | A count stated in the report differs from the count in the evidence | The register says what this number counts and which captures hold it. The number was recomputed from those captures and the report prints a different one in front of the same words. Correct the report from the capture. |
 
 ## Coverage against the surface map
 
@@ -72,6 +73,7 @@ where a person should look, and an info line states what was or was not checked.
 | BP502 | blocker | The severity label does not follow from the score | The severity word does not match the score band. |
 | BP503 | blocker | The CVSS vector is not valid | The vector has a missing or invalid metric. |
 | BP504 | info | A CVSS 4.0 vector was recognised but not scored | CVSS 4.0 scoring is not built in yet. |
+| BP505 | warning | The severity printed in the report differs from the register | The first severity stated after a finding is named in the report is not the severity the register holds for it. The section is located by the finding id, so check that the line belongs to that finding, then make the two agree. |
 
 ## Scope
 

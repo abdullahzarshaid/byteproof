@@ -59,8 +59,31 @@ def demo_svg():
     return "\n".join(out) + "\n"
 
 
+def benchmark_md():
+    from byteproof import bench
+    summary = bench.run(quiet=True)
+    out = ["# Fabrication benchmark", "",
+           "`byteproof bench` writes a clean synthetic engagement, changes it in one place at a time, and checks",
+           "each changed copy. Every change is a false statement of a kind that turns up in real reports: a status",
+           "code, a digit in a response, a count, a retest, a coverage row, a byte of a capture.", "",
+           "Result for this version: **%d cases, %d blocked, %d flagged with a warning, %d missed.**" % (
+               summary["cases"], summary["blocked"], summary["flagged"], summary["missed"]), "",
+           "Read this number for what it is. The cases are made from this project's own demonstration, so it",
+           "measures what the checks cover and guards against regressions. It is not an independent evaluation,",
+           "and it says nothing about reports whose layout the reader cannot parse. The missed cases are kept in",
+           "the list on purpose: they are the limits stated in the README.", "",
+           "| # | Class | False statement planted | Outcome | Rules |", "|---|---|---|---|---|"]
+    for r in summary["rows"]:
+        out.append("| %d | %s | %s | %s | %s |" % (r["n"], r["class"], r["case"], r["outcome"], " ".join(r["rules"])))
+    out += ["", "Run it yourself: `byteproof bench`. Keep the changed copies with `byteproof bench --keep DIR`.", ""]
+    return "\n".join(out), summary
+
+
 if __name__ == "__main__":
     (ROOT / "docs").mkdir(exist_ok=True)
     (ROOT / "docs/RULES.md").write_text(rules_md(), encoding="utf-8", newline="\n")
     (ROOT / "docs/demo.svg").write_text(demo_svg(), encoding="utf-8", newline="\n")
-    print("wrote docs/RULES.md and docs/demo.svg")
+    text, summary = benchmark_md()
+    (ROOT / "docs/BENCHMARK.md").write_text(text, encoding="utf-8", newline="\n")
+    print("wrote docs/RULES.md, docs/demo.svg and docs/BENCHMARK.md (%d cases, %d blocked, %d flagged, %d missed; %d rules)" % (
+        summary["cases"], summary["blocked"], summary["flagged"], summary["missed"], len(RULES)))

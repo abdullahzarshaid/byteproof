@@ -180,7 +180,7 @@ class DemoTests(Workspace):
         v = self.check()
         self.assertEqual(v["verdict"], "FAIL")
         self.assertEqual(rules_of(v, "blocker"),
-                         ["BP204", "BP209", "BP213", "BP302", "BP305", "BP402", "BP501", "BP502", "BP601", "BP701"])
+                         ["BP204", "BP209", "BP213", "BP302", "BP305", "BP312", "BP402", "BP501", "BP502", "BP601", "BP701"])
         self.assertEqual(rules_of(v, "warning"), ["BP406", "BP702"])
 
     def test_clean_engagement_passes(self):
@@ -522,6 +522,24 @@ class ReportTests(Workspace):
         self.assertEqual(rules_of(v, "blocker"), ["BP302"])
         self.assertIn("page 1", v["results"][0]["where"])
 
+    def test_count_in_the_prose_differs_from_the_captures(self):
+        three = "\n".join(RAW.replace("/api/users/7", "/api/login").replace("GET", "POST").replace("200 OK", "401 Unauthorized")
+                          for _ in range(3))
+        self.write("findings.json", json.dumps({"findings": [{
+            "id": "F-01", "status": "confirmed", "evidence": ["evidence/a.txt"],
+            "counts": [{"statement": "failed sign-in attempts", "value": 3, "captures": ["evidence/a.txt"]}]}]}))
+        v = self.run_report("## F-01\n\n40 failed sign-in attempts were sent.\n", {"evidence/a.txt": three})
+        self.assertEqual(rules_of(v, "blocker"), ["BP312"])
+        v = self.run_report("## F-01\n\n3 failed sign-in attempts were sent.\n", {"evidence/a.txt": three})
+        self.assertEqual(rules_of(v, "blocker"), [])
+
+    def test_severity_in_the_prose_differs_from_the_register(self):
+        self.write("findings.json", json.dumps({"findings": [
+            {"id": "F-01", "status": "draft", "severity": "Low"}, {"id": "F-02", "status": "draft", "severity": "Medium"}]}))
+        v = self.run_report("## F-01 One\n\nSeverity: High.\n\n## F-02 Two\n\nSeverity: Medium.\n\nOverall severity: High.\n")
+        hits = [r for r in v["results"] if r["rule"] == "BP505"]
+        self.assertEqual([h["subject"] for h in hits], ["F-01"])
+
 
 class CoverageTests(Workspace):
     def setup_cov(self, rows, surface=("GET /api/users/{id}", "DELETE /api/users/{id}")):
@@ -696,6 +714,27 @@ class AgentServerTests(Workspace):
         self.assertEqual(replies[0]["result"]["protocolVersion"], "2024-11-05")
         self.assertNotIn("structuredContent", replies[1]["result"])
         self.assertEqual(replies[2]["error"]["code"], -32700)
+
+
+class BenchAndScorecardTests(Workspace):
+    def test_benchmark_catches_every_case_outside_the_known_limits(self):
+        from byteproof import bench
+        summary = bench.run(quiet=True)
+        self.assertEqual(summary["baseline"], "PASS")
+        missed = [r["case"] for r in summary["rows"] if r["outcome"] == "missed"]
+        limits = [r["case"] for r in summary["rows"] if r["class"] == "known limit"]
+        self.assertEqual(missed, limits)
+        self.assertGreaterEqual(summary["cases"], 50)
+
+    def test_html_scorecard_is_self_contained_and_escaped(self):
+        from byteproof import render
+        self.write("evidence/a.txt", RAW)
+        self.write("report.md", "```http\nGET /api/<script>alert(1)</script> HTTP/1.1\n\nHTTP/1.1 200 OK\n```\n")
+        page = render.html(self.check(only=["report"]))
+        self.assertIn("FAIL", page)
+        self.assertNotIn("<script", page)
+        self.assertNotIn("http://", page)
+        self.assertNotIn("https://", page)
 
 
 if __name__ == "__main__":

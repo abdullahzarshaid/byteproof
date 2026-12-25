@@ -13,4 +13,5 @@ First release.
 - CVSS 2.0, 3.0 and 3.1 recomputation; scope and test window; secret-shaped strings.
 - Captures: raw HTTP, curl output, HAR, Burp Suite XML.
 - Model Context Protocol server for AI agents.
-- Output as text, Markdown, JSON and SARIF.
+- Output as text, Markdown, JSON, SARIF and a self-contained HTML page.
+- `byteproof bench`: a fabrication benchmark of 52 planted false statements.

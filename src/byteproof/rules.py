@@ -47,6 +47,7 @@ RULES = {
     "BP309": (WARN, "report", "A confirmed finding does not appear in the report"),
     "BP310": (INFO, "report", "The report holds no proof blocks to check"),
     "BP311": (WARN, "report", "Proof printed under a finding comes from a capture outside that finding's evidence"),
+    "BP312": (BLOCK, "report", "A count stated in the report differs from the count in the evidence"),
     # coverage
     "BP401": (BLOCK, "coverage", "An endpoint on the surface map has no disposition"),
     "BP402": (BLOCK, "coverage", "An endpoint is marked tested but no capture reaches it"),
@@ -60,6 +61,7 @@ RULES = {
     "BP502": (BLOCK, "scoring", "The severity label does not follow from the score"),
     "BP503": (BLOCK, "scoring", "The CVSS vector is not valid"),
     "BP504": (INFO, "scoring", "A CVSS 4.0 vector was recognised but not scored"),
+    "BP505": (WARN, "scoring", "The severity printed in the report differs from the register"),
     # scope
     "BP601": (BLOCK, "scope", "A capture was taken against a host outside the scope"),
     "BP602": (BLOCK, "scope", "A finding names an asset outside the scope"),
@@ -134,6 +136,7 @@ EXPLAIN = {
     "BP309": "A finding with a live status is not mentioned in the report.",
     "BP310": "Nothing in the report could be checked. In Markdown put proof in fenced code blocks; in Word use a monospace font or a code style.",
     "BP311": "The request and the status exist in the evidence folder, but not in the captures listed for the finding this section describes. Either the capture is missing from the finding's evidence list, or the proof shown belongs to another account or another test. This is how a report ends up showing an administrator's response as if a member had received it.",
+    "BP312": "The register says what this number counts and which captures hold it. The number was recomputed from those captures and the report prints a different one in front of the same words. Correct the report from the capture.",
     "BP401": "The endpoint was found at the start of the test and nothing says what happened to it.",
     "BP402": "A row says tested, and no listed capture holds a request to that endpoint with a response. A claim of coverage needs a capture just as a finding does.",
     "BP403": "Leaving an endpoint untested is a decision. Record why, and who allowed it.",
@@ -145,6 +148,7 @@ EXPLAIN = {
     "BP502": "The severity word does not match the score band.",
     "BP503": "The vector has a missing or invalid metric.",
     "BP504": "CVSS 4.0 scoring is not built in yet.",
+    "BP505": "The first severity stated after a finding is named in the report is not the severity the register holds for it. The section is located by the finding id, so check that the line belongs to that finding, then make the two agree.",
     "BP601": "A request went to a host that is not in the declared scope. Remove the capture from the pack and check the authorisation.",
     "BP602": "The finding is filed against a host outside the declared scope.",
     "BP603": "The capture carries a date outside the agreed test window.",
