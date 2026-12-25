@@ -46,6 +46,7 @@ RULES = {
     "BP308": (WARN, "report", "The report names a finding that is not in the register"),
     "BP309": (WARN, "report", "A confirmed finding does not appear in the report"),
     "BP310": (INFO, "report", "The report holds no proof blocks to check"),
+    "BP311": (WARN, "report", "Proof printed under a finding comes from a capture outside that finding's evidence"),
     # coverage
     "BP401": (BLOCK, "coverage", "An endpoint on the surface map has no disposition"),
     "BP402": (BLOCK, "coverage", "An endpoint is marked tested but no capture reaches it"),
@@ -132,6 +133,7 @@ EXPLAIN = {
     "BP308": "The report mentions a finding id that the register does not hold.",
     "BP309": "A finding with a live status is not mentioned in the report.",
     "BP310": "Nothing in the report could be checked. In Markdown put proof in fenced code blocks; in Word use a monospace font or a code style.",
+    "BP311": "The request and the status exist in the evidence folder, but not in the captures listed for the finding this section describes. Either the capture is missing from the finding's evidence list, or the proof shown belongs to another account or another test. This is how a report ends up showing an administrator's response as if a member had received it.",
     "BP401": "The endpoint was found at the start of the test and nothing says what happened to it.",
     "BP402": "A row says tested, and no listed capture holds a request to that endpoint with a response. A claim of coverage needs a capture just as a finding does.",
     "BP403": "Leaving an endpoint untested is a decision. Record why, and who allowed it.",

@@ -27,19 +27,25 @@ def _wild(text, marks, squash=False):
     return re.compile(".*?".join(re.escape(p) for p in parts), re.S)
 
 
-def value_matches(written, captured, marks=MARK_BODY):
-    """True when a written value equals the captured one, allowing redaction marks."""
+def value_matches(written, captured, marks=MARK_BODY, wrapped=False):
+    """True when a written value equals the captured one, allowing redaction marks.
+
+    With wrapped=True the written value may be the first part of the captured
+    one, which is what a line wrapped by a PDF page looks like.
+    """
     a, b = " ".join(written.split()), " ".join(captured.split())
-    if a == b:
+    if a == b or (wrapped and len(a) >= 20 and b.startswith(a)):
         return True
     rx = _wild(a, marks)
-    return bool(rx and rx.fullmatch(b))
+    return bool(rx and (rx.fullmatch(b) or (wrapped and rx.match(b))))
 
 
-def target_match(written, captured):
+def target_match(written, captured, wrapped=False):
     """Compare a request target in a report with one in the evidence.
 
-    Returns "exact", "path" (the report left the query string out) or None.
+    Returns "exact", "path" (the report left the query string out), "prefix"
+    (only with wrapped=True: the written target is the start of the captured
+    one) or None.
     """
     _host, w = split_target(written)
     if w == captured:
@@ -51,6 +57,8 @@ def target_match(written, captured):
         cpath = captured.split("?", 1)[0]
         if w == cpath or (rx and rx.fullmatch(cpath)):
             return "path"
+    if wrapped and len(w) >= 30 and captured.startswith(w):
+        return "prefix"
     return None
 
 

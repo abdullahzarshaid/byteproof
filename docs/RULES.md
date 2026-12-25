@@ -50,6 +50,7 @@ where a person should look, and an info line states what was or was not checked.
 | BP308 | warning | The report names a finding that is not in the register | The report mentions a finding id that the register does not hold. |
 | BP309 | warning | A confirmed finding does not appear in the report | A finding with a live status is not mentioned in the report. |
 | BP310 | info | The report holds no proof blocks to check | Nothing in the report could be checked. In Markdown put proof in fenced code blocks; in Word use a monospace font or a code style. |
+| BP311 | warning | Proof printed under a finding comes from a capture outside that finding's evidence | The request and the status exist in the evidence folder, but not in the captures listed for the finding this section describes. Either the capture is missing from the finding's evidence list, or the proof shown belongs to another account or another test. This is how a report ends up showing an administrator's response as if a member had received it. |
 
 ## Coverage against the surface map
 

@@ -293,27 +293,42 @@ def _where(block, ex, line=0):
     return block.where
 
 
-def _proofs(document):
-    """Return [(block, exchange)] for every request or response printed as proof."""
-    found = []
-    for block in document.code:
+def _proofs(document, finding_ids=()):
+    """Return [(block, exchange, finding id)] for every request or response printed as proof.
+
+    The finding id is the last one named in the prose before the block, or
+    None. It tells which finding a piece of proof is meant to support.
+    """
+    rx = None
+    if finding_ids:
+        rx = re.compile(r"(?<![\w-])(?:%s)(?![\w-])" % "|".join(
+            re.escape(i) for i in sorted(finding_ids, key=len, reverse=True)))
+    found, current = [], None
+    for block in document.blocks:
+        if not block.kind.startswith("code"):
+            if rx:
+                named = rx.findall(block.text)
+                if named:
+                    current = named[-1]
+            continue
         for ex in http.parse_text(block.text, loose=True):
-            found.append((block, ex))
+            found.append((block, ex, current))
     merged, i = [], 0
     while i < len(found):
-        block, ex = found[i]
+        block, ex, fid = found[i]
         if ex.method and ex.status is None and i + 1 < len(found):
-            nblock, nex = found[i + 1]
+            _nblock, nex, _nfid = found[i + 1]
             if not nex.method and nex.status is not None:
                 ex.status, ex.reason = nex.status, nex.reason
                 ex.resp_headers, ex.resp_body = nex.resp_headers, nex.resp_body
+                ex.resp_body_line = 0
                 i += 1
-        merged.append((block, ex))
+        merged.append((block, ex, fid))
         i += 1
     return merged
 
 
-def _differences(written, captured, check_body, all_bodies):
+def _differences(written, captured, check_body, all_bodies, wrapped=False):
     """List what a printed exchange states that a captured one does not show.
 
     Each item is (rule, message, line), where line is the line of the printed
@@ -331,13 +346,16 @@ def _differences(written, captured, check_body, all_bodies):
             if not have:
                 diffs.append(("BP303" if response else "BP304", "%s header %s is not in the capture" % (
                     "response" if response else "request", name), 0))
-            elif not any(match.value_matches(value, v) for v in have):
+            elif not any(match.value_matches(value, v, wrapped=wrapped) for v in have):
                 diffs.append(("BP303" if response else "BP304", "%s header %s is %r in the capture, %r in the report" % (
                     "response" if response else "request", name, have[0][:70], value[:70]), 0))
     if check_body:
         for label, text, start, hay in (("request", written.req_body, written.req_body_line, captured.req_body),
                                         ("response", written.resp_body, written.resp_body_line, captured.resp_body)):
             squashed = match.squash(hay)
+            if wrapped:
+                # A header that wrapped on the page continues on a line that reads as body text.
+                squashed += match.squash("\n".join("%s: %s" % h for h in captured.req_headers + captured.resp_headers))
             for offset, frag in match.body_fragments(text):
                 if match.fragment_in(frag, squashed):
                     continue
@@ -349,22 +367,33 @@ def _differences(written, captured, check_body, all_bodies):
 def check_report(ctx):
     out, stats = [], {"requests": 0, "matched": 0, "responses_only": 0, "skipped": 0}
     doc = ctx.document
-    proofs = _proofs(doc)
+    register = {str(f.get("id")): f for f in (ctx.findings or []) if f.get("id")}
+    proofs = _proofs(doc, list(register))
     cache = {}
+    wrapped = doc.format == "pdf"
+
+    def own_exchanges(fid):
+        """The exchanges in the captures listed for one finding, or None when it lists none."""
+        if fid not in cache:
+            f = register.get(fid) or {}
+            refs = as_list(f.get("evidence")) + as_list((f.get("retest") or {}).get("evidence"))
+            keys = [k for k in (ctx.index.resolve(r) for r in refs) if k]
+            cache[fid] = {id(e) for k in keys for e in ctx.index.effective(k)} if keys else None
+        return cache[fid]
 
     def all_bodies():
         if "v" not in cache:
             cache["v"] = match.squash("\n".join(e.req_body + "\n" + e.resp_body for e in ctx.index.exchanges))
         return cache["v"]
 
-    for block, written in proofs:
+    for block, written, fid in proofs:
         where = "%s, %s" % (ctx.report_name, _where(block, written))
         check_body = block.kind == "code"
         if written.method:
             stats["requests"] += 1
             subject = "%s %s" % (written.method, written.target)
             pool = [e for e in ctx.index.exchanges if e.method == written.method
-                    and match.target_match(written.target, e.target)]
+                    and match.target_match(written.target, e.target, wrapped=wrapped and not written.version)]
             if written.host:
                 pool = [e for e in pool if not e.host or e.host == written.host]
             if not pool:
@@ -373,6 +402,16 @@ def check_report(ctx):
                 hint = " Closest in the evidence: %s." % "; ".join(near) if near else ""
                 out.append(Result("BP301", subject, "No capture holds this request.%s" % hint, where=where))
                 continue
+            mine = own_exchanges(fid) if fid else None
+            if mine is not None:
+                inside = [e for e in pool if id(e) in mine]
+                wanted = (lambda e: e.status == written.status) if written.status is not None else (lambda e: True)
+                if any(wanted(e) for e in inside):
+                    pool = inside
+                elif any(wanted(e) for e in pool):
+                    other = next(e for e in pool if wanted(e))
+                    out.append(Result("BP311", subject, "Printed under %s; the matching capture is %s, which %s does not list." % (
+                        fid, other.label(), fid), where=where))
             if written.status is not None:
                 same = [e for e in pool if e.status == written.status]
                 if not same:
@@ -385,7 +424,7 @@ def check_report(ctx):
                             written.status, "; ".join("%d in %s" % s for s in seen[:3])), where=where))
                     continue
                 pool = same
-            scored = sorted(((_differences(written, e, check_body, all_bodies), e) for e in pool),
+            scored = sorted(((_differences(written, e, check_body, all_bodies, wrapped), e) for e in pool),
                             key=lambda pair: (sum(1 for d in pair[0] if d[0] in ("BP303", "BP305")), len(pair[0])))
             diffs, best = scored[0]
             if not any(d[0] in ("BP303", "BP305") for d in diffs):
@@ -403,7 +442,7 @@ def check_report(ctx):
             if not pool:
                 out.append(Result("BP302", subject, "No capture holds a response with status %d." % written.status, where=where))
                 continue
-            scored = sorted(((_differences(written, e, check_body, all_bodies), e) for e in pool),
+            scored = sorted(((_differences(written, e, check_body, all_bodies, wrapped), e) for e in pool),
                             key=lambda pair: (sum(1 for d in pair[0] if d[0] in ("BP303", "BP305")), len(pair[0])))
             diffs, best = scored[0]
             for rule, message, line in diffs:

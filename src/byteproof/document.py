@@ -212,6 +212,10 @@ def read_pdf(path):
         except ImportError as exc:
             raise RuntimeError("reading a PDF needs the PyMuPDF package: pip install byteproof[pdf]") from exc
     blocks = []
+    try:
+        pymupdf.TOOLS.mupdf_display_errors(False)
+    except AttributeError:
+        pass
     doc = pymupdf.open(path)
     try:
         for page_no, page in enumerate(doc, 1):
@@ -245,7 +249,8 @@ def read_document(path):
         blocks, fmt = read_docx(path), "docx"
     elif suffix == ".pdf":
         blocks, fmt = read_pdf(path), "pdf"
-        notes.append("PDF text is read on a best effort basis; wrapped lines can hide a match.")
+        notes.append("PDF text is read line by line as it is laid out on the page. A wrapped line is accepted "
+                     "when its visible part matches, so a difference after the wrap can go unseen.")
     else:
         text = http.decode_bytes(path.read_bytes())
         blocks, fmt = read_markdown(text), ("markdown" if suffix in (".md", ".markdown") else "text")

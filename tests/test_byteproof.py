@@ -16,6 +16,18 @@ from byteproof import checks, cli, cvss, demo, document, engine, evidence, http,
 from byteproof.rules import EXPLAIN, RULES  # noqa: E402
 
 
+try:
+    import docx as _docx  # noqa: F401
+    HAVE_DOCX = True
+except ImportError:
+    HAVE_DOCX = False
+try:
+    import pymupdf as _pymupdf  # noqa: F401
+    HAVE_PDF = True
+except ImportError:
+    HAVE_PDF = False
+
+
 def rules_of(verdict, level=None):
     return sorted({r["rule"] for r in verdict["results"] if level is None or r["level"] == level})
 
@@ -461,6 +473,54 @@ class ReportTests(Workspace):
         v = self.check(only=["report"])
         self.assertEqual(rules_of(v, "blocker"), ["BP302"])
         self.assertIn("paragraph", v["results"][0]["where"])
+
+    def test_proof_taken_from_another_findings_capture(self):
+        admin = RAW.replace("/api/users/7", "/api/admin/users")
+        member = admin.replace("200 OK", "403 Forbidden")
+        self.write("findings.json", json.dumps({"findings": [
+            {"id": "F-01", "status": "confirmed", "evidence": ["evidence/member.txt"]},
+            {"id": "F-02", "status": "confirmed", "evidence": ["evidence/admin.txt"]}]}))
+        body = ("## F-01 Member lists users\n\n" + self.block("GET /api/admin/users HTTP/1.1", "", "HTTP/1.1 200 OK")
+                + "\n## F-02 Something else\n\n" + self.block("GET /api/admin/users HTTP/1.1", "", "HTTP/1.1 200 OK"))
+        v = self.run_report(body, {"evidence/member.txt": member, "evidence/admin.txt": admin})
+        hits = [r for r in v["results"] if r["rule"] == "BP311"]
+        self.assertEqual(len(hits), 1)
+        self.assertIn("F-01", hits[0]["message"])
+
+    @unittest.skipUnless(HAVE_DOCX, "python-docx is not installed")
+    def test_word_report_written_by_a_word_library(self):
+        import docx
+        d = docx.Document()
+        d.add_heading("F-01 Member reads a user", level=2)
+        d.add_paragraph("The request below was sent as a member.")
+        for line in ("GET /api/users/7 HTTP/1.1", "Host: app.example.test", "", "HTTP/1.1 200 OK", "X-Frame-Options: DENY", "",
+                     '{"id":7,"email":"seven@example.test","role":"owner"}'):
+            run = d.add_paragraph().add_run(line)
+            run.font.name = "Consolas"
+        d.add_paragraph("This closes the section.")
+        self.write("evidence/a.txt", RAW)
+        d.save(str(self.tmp / "report.docx"))
+        v = self.check(only=["report"])
+        self.assertEqual(rules_of(v, "blocker"), ["BP305"])
+
+    @unittest.skipUnless(HAVE_PDF, "PyMuPDF is not installed")
+    def test_pdf_report(self):
+        import pymupdf
+        doc = pymupdf.open()
+        page = doc.new_page()
+        page.insert_text((72, 72), "F-01 Member reads a user. The request below was sent as a member.", fontname="helv", fontsize=11)
+        y = 100
+        for line in ("GET /api/users/7 HTTP/1.1", "Host: app.example.test", "", "HTTP/1.1 500 Internal Server Error"):
+            if line:
+                page.insert_text((72, y), line, fontname="cour", fontsize=9)
+            y += 12
+        page.insert_text((72, y + 20), "This closes the section and is ordinary prose text.", fontname="helv", fontsize=11)
+        doc.save(str(self.tmp / "report.pdf"))
+        doc.close()
+        self.write("evidence/a.txt", RAW)
+        v = self.check(only=["report"])
+        self.assertEqual(rules_of(v, "blocker"), ["BP302"])
+        self.assertIn("page 1", v["results"][0]["where"])
 
 
 class CoverageTests(Workspace):
