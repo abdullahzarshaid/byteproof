@@ -346,25 +346,26 @@ def shortened(frag, hay):
 
 
 def first_difference(frag, hay):
-    """Where a printed line stops agreeing with captured text: (last agreed text, what the capture has next).
+    """Where a printed line stops agreeing with captured text: (last agreed text, what the report has next).
 
-    Returns None when not even the start of the line is in the capture.
+    Returns (agreed, report side, capture side), or None when not even the
+    start of the line is in the capture.
     """
-    part = next((p for p in MARK_BODY.split(squash_w(frag).replace(BREAK, "")) if len(p) >= 4), "")
-    flat = hay.replace(BREAK, "")
+    part = next((p for p in MARK_BODY.split(squash_w(frag)) if len(p) >= 4), "")
     if len(part) < 8:
         return None
     low, high = 0, len(part)
     while low < high:                      # the longest start of the line that the capture holds
         mid = (low + high + 1) // 2
-        if part[:mid] in flat:
+        if part[:mid] in hay:
             low = mid
         else:
             high = mid - 1
     if low < 6 or low == len(part):
         return None
-    at = flat.find(part[:low]) + low
-    return part[max(0, low - 24):low], part[low:low + 28], flat[at:at + 28]
+    at = hay.find(part[:low]) + low
+    show = lambda text: text.replace(BREAK, " ")
+    return show(part[max(0, low - 24):low]), show(part[low:low + 28]), show(hay[at:at + 28])
 
 
 def _wild(text, marks, squash=False):
