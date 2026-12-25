@@ -47,11 +47,13 @@ class Index:
         self.evidence_dir = Path(evidence_dir).resolve()
         self.files = {}
         self.exchanges = []
+        self.notes = set()
+        self.skipped = []
         self._by_file = {}
 
-    def add_file(self, path):
-        path = Path(path)
+    def add_file(self, path, full=None):
         key = rel(self.base, path)
+        path = Path(full or path)
         size = path.stat().st_size
         if size > MAX_PARSE_BYTES:
             # Hash it in pieces and leave it unread: a very large file is sealed, not interpreted.
@@ -97,6 +99,22 @@ class Index:
             self.files[keys[1]]["paired_with"] = keys[0]
             self.files[keys[0]]["paired_with"] = keys[1]
 
+    def set_notes(self, keys):
+        """Mark files as notes: sealed and hashed, never read as captures.
+
+        A file is a note when the ledger records it as typed in, or when it
+        sits in the folder the agent server writes such text to.
+        """
+        notes = set(keys)
+        folder = rel(self.base, self.evidence_dir / "asserted") + "/"
+        notes |= {k for k in self.files if k.startswith(folder)}
+        for key in notes & set(self.files):
+            self._by_file[key] = []
+            self.files[key].update(kind="note, typed in", exchanges=0, note=True)
+            self.files[key].pop("paired_with", None)
+        self.notes = notes & set(self.files)
+        self.exchanges = [ex for key in sorted(self._by_file) for ex in self._by_file[key]]
+
     def by_file(self, key):
         return self._by_file.get(key, [])
 
@@ -114,6 +132,12 @@ class Index:
             norm = Path(os.path.normpath(cand)).as_posix()
             if norm in self.files:
                 return norm
+        # A register written on Windows may differ from the folder in letter case only.
+        for cand in candidates:
+            low = Path(os.path.normpath(cand)).as_posix().lower()
+            same = [k for k in self.files if k.lower() == low]
+            if len(same) == 1:
+                return same[0]
         return None
 
     def effective(self, key):
@@ -125,18 +149,47 @@ class Index:
         return self.by_file(partner) if partner else []
 
 
+def _long(path):
+    """A path Windows will open even past 260 characters."""
+    text = os.path.abspath(str(path))
+    if os.name == "nt" and len(text) >= 240 and not text.startswith("\\\\?\\"):
+        return "\\\\?\\" + text
+    return text
+
+
 def build_index(base, evidence_dir):
+    """Read every file under the evidence folder.
+
+    A link or junction that leads out of the folder is not followed: what it
+    points to is not part of the evidence. Files left out are listed in
+    index.skipped with the reason.
+    """
     index = Index(base, evidence_dir)
+    index.skipped = []
     root = index.evidence_dir
     if root.is_dir():
-        for folder, _dirs, names in os.walk(root):
+        real_root = os.path.realpath(str(root))
+        for folder, dirs, names in os.walk(_long(root)):
+            shown = folder[4:] if folder.startswith("\\\\?\\") else folder
+            real = os.path.realpath(shown)
+            if real != real_root and not real.startswith(real_root + os.sep):
+                index.skipped.append((rel(index.base, shown), "a link that leads out of the evidence folder"))
+                dirs[:] = []
+                continue
             for name in sorted(names):
                 if name.lower() in IGNORED:
                     continue
-                path = Path(folder) / name
-                if path.is_symlink() or not path.is_file():
+                path = Path(shown) / name
+                full = os.path.join(folder, name)
+                if os.path.islink(full):
+                    index.skipped.append((rel(index.base, path), "a link"))
                     continue
-                index.add_file(path)
+                if not os.path.isfile(full):
+                    continue
+                try:
+                    index.add_file(path, full)
+                except OSError as exc:
+                    index.skipped.append((rel(index.base, path), "could not be opened: %s" % exc.__class__.__name__))
     index.finish()
     return index
 
@@ -161,6 +214,9 @@ def read_ledger(path):
             problems.append("line %d is not valid JSON" % number)
             continue
         expected_prev = hashlib.sha256(raw[-1].encode("utf-8")).hexdigest() if raw else ZERO
+        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) or not isinstance(entry.get("sha256"), str):
+            problems.append("line %d is not a ledger entry" % number)
+            continue
         if entry.get("prev") != expected_prev:
             problems.append("line %d does not follow from the line before it" % number)
         if entry.get("seq") != len(entries) + 1:
@@ -205,7 +261,9 @@ def seal(base, files, ledger_path, origin="imported", accept_changes=False):
                 continue
             entry = {
                 "seq": len(entries) + 1, "path": key, "sha256": info["sha256"],
-                "size": info["size"], "origin": info.get("origin", origin),
+                "size": info["size"],
+                # Once typed in, always typed in: replacing a note never turns it into a capture.
+                "origin": "asserted" if known and known.get("origin") == "asserted" else info.get("origin", origin),
                 "sealed_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "prev": ledger_head(raw),
             }

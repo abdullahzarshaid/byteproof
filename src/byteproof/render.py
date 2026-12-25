@@ -9,21 +9,58 @@ from .rules import BLOCK, INFO, RULES, WARN
 _HEAD = {BLOCK: "BLOCKERS", WARN: "WARNINGS", INFO: "NOTES"}
 
 
+def _report_line(v):
+    rep = v["stats"]["report"]
+    parts = ["%d matched a capture in full" % rep["matched"]]
+    for key, words in (("request_only", "printed without an answer"), ("placeholder", "matched through a placeholder in the address"),
+                       ("unread_blocks", "block(s) that read like proof could not be read"),
+                       ("stated_in_text", "statement(s) in the text not supported")):
+        if rep.get(key):
+            parts.append("%d %s" % (rep[key], words))
+    return "%s: %d request(s) printed as proof, %s" % (v["inputs"]["report"], rep["requests"], ", ".join(parts))
+
+
+def _coverage_line(v):
+    cov = v["stats"]["coverage"]
+    line = "%d of %d endpoint(s) closed: %d with a capture, %d waived or not applicable" % (
+        cov["closed"], cov["endpoints"], cov.get("tested", 0), cov.get("untested", 0))
+    if cov.get("not_on_map"):
+        line += "; %d more seen in the evidence are not on the map" % cov["not_on_map"]
+    return line
+
+
+def _findings_line(v):
+    f = v["stats"]["findings"]
+    return "%d record(s), %d checked against captures, %d of those state what the capture shows" % (
+        f["records"], f["with_evidence"], f["with_expect"])
+
+
+def _verdict_line(v):
+    line = "%s   %d blocker(s), %d warning(s)" % (v["verdict"], v["blockers"], v["warnings"])
+    if v.get("ignored_blockers"):
+        line += ", %d blocker(s) silenced by an ignore entry" % v["ignored_blockers"]
+    if v["verdict"] == "NOT CHECKED":
+        line += "   nothing was found that could be compared with the evidence"
+    return line
+
+
 def _stats_lines(v):
     lines = []
     ev = v["evidence"]
     line = "Evidence   %d file(s), %d HTTP exchange(s)" % (ev["files"], ev["exchanges"])
+    if ev.get("not_read"):
+        line += ", %d file(s) not read as HTTP" % len(ev["not_read"])
     if ev.get("ledger_head"):
         line += ", ledger head %s" % ev["ledger_head"][:16]
+        line += " (as recorded)" if ev.get("ledger_head_expected") and ev["ledger_head"].startswith(
+            ev["ledger_head_expected"]) else ""
     lines.append(line)
-    rep = v["stats"].get("report")
-    if rep:
-        lines.append("Report     %s: %d request(s) printed as proof, %d matched a capture in full" % (
-            v["inputs"]["report"], rep["requests"], rep["matched"]))
-    cov = v["stats"].get("coverage")
-    if cov:
-        lines.append("Coverage   %d of %d endpoint(s) closed with proof or a signed waiver" % (
-            cov["closed"], cov["endpoints"]))
+    if v["stats"].get("findings"):
+        lines.append("Findings   " + _findings_line(v))
+    if v["stats"].get("report"):
+        lines.append("Report     " + _report_line(v))
+    if v["stats"].get("coverage"):
+        lines.append("Coverage   " + _coverage_line(v))
     return lines
 
 
@@ -31,7 +68,7 @@ def text(v, width=100):
     out = ["ByteProof %s   engagement: %s" % (v["version"], v["engagement"]), ""]
     out += _stats_lines(v)
     out.append("")
-    out.append("%s   %d blocker(s), %d warning(s)" % (v["verdict"], v["blockers"], v["warnings"]))
+    out.append(_verdict_line(v))
     for problem in v["input_problems"]:
         out.append("  input problem: %s" % problem)
     for level in (BLOCK, WARN, INFO):
@@ -45,6 +82,9 @@ def text(v, width=100):
             out += textwrap.wrap(body, width=width, initial_indent="         ", subsequent_indent="         ")
             if r["where"]:
                 out.append("         at %s" % r["where"])
+        for rule, count in sorted(v.get("not_listed", {}).items()):
+            if RULES[rule][0] == level:
+                out.append("  %s  and %d more of the same kind, not listed" % (rule, count))
     if v["ignored"]:
         out += ["", "IGNORED BY CONFIGURATION"]
         for r in v["ignored"]:
@@ -58,11 +98,21 @@ def text(v, width=100):
     return "\n".join(out) + "\n"
 
 
+def _md(value):
+    """Text from a capture can hold markup; in a Markdown cell it is shown, never run."""
+    text = str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return text.replace("|", "\\|").replace("`", "'").replace("\n", " ")
+
+
 def markdown(v):
     out = ["# ByteProof verdict: %s" % v["verdict"], "",
            "Engagement `%s`, generated %s by ByteProof %s." % (v["engagement"], v["generated_utc"], v["version"]), ""]
-    out += ["- " + line for line in _stats_lines(v)]
-    out += ["- Blockers: %d" % v["blockers"], "- Warnings: %d" % v["warnings"], ""]
+    out += ["- " + _md(line) for line in _stats_lines(v)]
+    out += ["- Blockers: %d" % v["blockers"], "- Warnings: %d" % v["warnings"]]
+    if v.get("ignored_blockers"):
+        out.append("- Blockers silenced by an ignore entry: %d" % v["ignored_blockers"])
+    out += ["- Input problem: %s" % _md(p) for p in v["input_problems"]]
+    out.append("")
     for level in (BLOCK, WARN, INFO):
         rows = [r for r in v["results"] if r["level"] == level]
         if not rows:
@@ -70,7 +120,7 @@ def markdown(v):
         out += ["## %s" % _HEAD[level].capitalize(), "", "| Rule | Subject | What was found | Where |", "|---|---|---|---|"]
         for r in rows:
             cells = [r["rule"], r["subject"], "%s. %s" % (r["title"], r["message"]), r["where"]]
-            out.append("| " + " | ".join(str(c).replace("|", "\\|").replace("\n", " ") for c in cells) + " |")
+            out.append("| " + " | ".join(_md(c) for c in cells) + " |")
         out.append("")
     out.append("Checked: %s." % (", ".join(v["checks_run"]) or "nothing"))
     for skipped in v["not_checked"]:
@@ -163,17 +213,23 @@ def html(v):
     facts = [("Evidence", "%d file(s), %d HTTP exchange(s)" % (ev["files"], ev["exchanges"])),
              ("Ledger", "%d line(s), head %s" % (ev["ledger_entries"], ev["ledger_head"]) if ev.get("ledger_head") else "not sealed")]
     rep, cov = v["stats"].get("report"), v["stats"].get("coverage")
+    if v["stats"].get("findings"):
+        facts.append(("Findings", _findings_line(v)))
     if rep:
-        facts.append(("Report", "%s: %d request(s) printed as proof, %d matched a capture in full" % (
-            inputs.get("report"), rep["requests"], rep["matched"])))
+        facts.append(("Report", _report_line(v)))
     if inputs.get("report_sha256"):
         facts.append(("Report SHA-256", inputs["report_sha256"]))
     if inputs.get("findings_sha256"):
         facts.append(("Register SHA-256", inputs["findings_sha256"]))
     if cov:
-        facts.append(("Coverage", "%d of %d endpoint(s) closed with proof or a named waiver" % (cov["closed"], cov["endpoints"])))
+        facts.append(("Coverage", _coverage_line(v)))
     if v.get("ignored"):
-        facts.append(("Silenced by an ignore entry", "%d result(s)" % len(v["ignored"])))
+        facts.append(("Silenced by an ignore entry", "%d result(s), %d of them blocker(s)" % (
+            len(v["ignored"]), v.get("ignored_blockers", 0))))
+    if ev.get("not_read"):
+        facts.append(("Evidence files not read as HTTP", ", ".join(ev["not_read"][:8])))
+    if ev.get("notes"):
+        facts.append(("Notes typed in, never used as proof", ", ".join(ev["notes"][:8])))
     for problem in v["input_problems"]:
         facts.append(("Input problem", problem))
     out = ['<!doctype html><html lang="en"><head><meta charset="utf-8">',
@@ -182,7 +238,8 @@ def html(v):
            "<h1>%s</h1><div class=\"sub\">ByteProof %s, %s</div>" % (e(str(v["engagement"])), e(v["version"]), e(v["generated_utc"])),
            '<div class="verdict %s"><div class="badge">%s</div><div><b>%d blocker(s), %d warning(s)</b>'
            '<div class="sub">Checks run: %s</div></div></div>' % (
-               e(v["verdict"]), e(v["verdict"]), v["blockers"], v["warnings"], e(", ".join(v["checks_run"]) or "none")),
+               "PASS" if v["verdict"] == "PASS" else "FAIL", e(v["verdict"]), v["blockers"], v["warnings"],
+               e(", ".join(v["checks_run"]) or "none")),
            '<div class="grid">%s</div>' % "".join(cells)]
     if rows:
         out.append("<h2>What needs attention</h2><table><tr><th>Rule</th><th>Finding</th></tr>%s</table>" % "".join(rows))

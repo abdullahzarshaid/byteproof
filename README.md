@@ -4,7 +4,7 @@
 
 ByteProof checks a security report against the evidence it claims to rest on. Every request,
 status code, header and line of response that the report prints as proof must exist in a captured
-exchange. If it does not, ByteProof names the line.
+exchange, sent by the account the report shows. If it does not, ByteProof names the line.
 
 It works the same for a report a person wrote late at night and for one an AI agent wrote in ten
 seconds. It uses the Python standard library only, makes no network request and sends nothing
@@ -26,8 +26,8 @@ checks both. Or check your own report against your own captures, with no setup a
 byteproof report report.md -e evidence/
 ```
 
-The report can be Markdown, plain text, Word or PDF. The evidence folder can hold raw HTTP text,
-curl output, HAR files and Burp Suite XML exports.
+The report can be Markdown, plain text, HTML, Word or PDF. The evidence folder can hold raw HTTP
+text, curl output, HAR files, Burp Suite XML exports and PowerShell web request output.
 
 ## What it catches
 
@@ -37,25 +37,31 @@ curl output, HAR files and Burp Suite XML exports.
 | A response containing `"owner_email": "..."` | No capture holds that text | BP305 |
 | A request that proves the finding | No capture holds that request | BP301 |
 | A header such as `Content-Security-Policy: ...` | The captured response has no such header | BP303 |
+| The request, shown with one account's token | The capture was sent with a different token | BP315 |
+| `"balance":1` | The capture holds `"balance":1000`; the value was cut short | BP305 |
 | "30 failed sign-in attempts" | 12 exchanges in the capture | BP213 |
 | Finding confirmed | Every response in its evidence is a refusal | BP204 |
 | Finding fixed | No retest capture, or the retest is a copy of the original | BP209, BP210 |
+| Finding fixed | The retest shows the same answer as before, or is a capture of another endpoint | BP217, BP218 |
+| A finding presented in the report | The register still holds it as a draft | BP318 |
 | Endpoint tested | No capture reaches that endpoint | BP402 |
 | CVSS 8.1, High | The vector gives 6.5, Medium | BP501, BP502 |
 | Evidence unchanged since the test | A capture was edited after it was sealed | BP102 |
+| Evidence unchanged since the test | The ledger was rebuilt after its head was recorded | BP110 |
 
-There are 51 rules in seven groups. `byteproof rules` lists them and `byteproof explain BP302`
+There are 68 rules in seven groups. `byteproof rules` lists them and `byteproof explain BP302`
 says what one means and what to do. The full list is in [docs/RULES.md](docs/RULES.md).
 
 ## How much does it catch
 
 `byteproof bench` plants one false statement at a time in a clean synthetic engagement (a changed
 status code, one digit in a response body, a raised count, a missing retest, a coverage row with
-no capture, one edited byte in a capture) and checks each copy.
+no capture, one edited byte in a capture, a lie written as a table row or behind a label) and
+checks each copy.
 
 | Cases | Blocked | Flagged with a warning | Missed |
 |---|---|---|---|
-| 52 | 43 | 6 | 3 |
+| 72 | 61 | 8 | 3 |
 
 The three misses are deliberate entries: they are the limits listed under "What it does not do".
 The cases are built from this project's own demonstration, so the number shows what the checks
@@ -89,13 +95,16 @@ myjob/
 ```
 
 ```bash
-byteproof init myjob          # create the folder and empty files
-byteproof seal myjob          # record a SHA-256 for every capture in a chained ledger
+byteproof init myjob          # create the folder and byteproof.json
+byteproof seal myjob          # record a SHA-256 for every capture in a chained ledger; prints the ledger head
 byteproof check myjob         # run everything and print the verdict
+byteproof check myjob --expect-head 3f9a1c0e52b7d844   # also prove the ledger is the one you sealed
 byteproof quote myjob evidence/idor.txt    # print a capture exactly as recorded, credentials masked
 ```
 
-Every part is optional. What is missing is reported as not checked, never as passed.
+Every part is optional. What is missing is reported as not checked, never as passed. When nothing
+at all could be compared (an empty folder, a report with no proof in it), the verdict is
+`NOT CHECKED`, not `PASS`.
 
 | Group | Question it answers |
 |---|---|
@@ -145,9 +154,9 @@ homework. ByteProof ships a Model Context Protocol server that takes the judging
 | Tool | What the agent can do | What it cannot do |
 |---|---|---|
 | `evidence_list`, `evidence_quote` | Find a capture and quote it exactly | Write proof from memory and have it pass |
-| `finding_propose` | Propose a finding with its captures | Mark it confirmed: an unsupported finding is saved as a draft with the reasons |
-| `coverage_record` | Record an endpoint as tested, with a capture | Record a waiver, or mark an endpoint tested without a capture that reaches it |
-| `evidence_assert` | Store a note it typed itself | Use that note as the only support of a finding |
+| `finding_propose` | Propose a finding with its captures and what they must show | Confirm a finding the captures do not support, or one with no stated expectation: it is saved as a draft with the reasons. Accept or withdraw a finding. Change a record a person made |
+| `coverage_record` | Record an endpoint as tested, with a capture that reaches it | Record a waiver, close an endpoint as not applicable, or change a row a person closed |
+| `evidence_assert` | Store a note it typed itself | Have that note read as a capture, anywhere |
 | `report_check`, `verdict` | Ask whether the report and the job pass | Change the answer |
 
 Setup for common clients and a system prompt line are in [docs/AGENTS.md](docs/AGENTS.md).
@@ -159,31 +168,47 @@ Setup for common clients and a system prompt line are in [docs/AGENTS.md](docs/A
 - run: byteproof check myjob --strict --record verdict.json
 ```
 
-Exit code 0 means no blocker, 1 means at least one, 2 means the input could not be read.
-`-f json`, `-f md`, `-f sarif` and `-f html` are available. The HTML output is one self-contained
-page with no script and no remote resource, made to be read by the person who signs the report off:
+Exit code 0 means PASS, 1 means at least one blocker, 2 means the input could not be read or
+nothing could be compared. `--strict` turns warnings into blockers. `-f json`, `-f md`,
+`-f sarif` and `-f html` are available. The HTML output is one self-contained page with no script
+and no remote resource, made to be read by the person who signs the report off:
 
 ```bash
 byteproof check myjob -f html -o verdict.html
-``` The verdict record carries the ledger head and
-the hashes of the report and the register, so it can be filed with the job.
+```
+
+The verdict record carries the ledger head and the hashes of the report and the register, so it
+can be filed with the job.
+
+A result can be silenced in `byteproof.json` with an `ignore` entry. It needs a reason in words,
+a blocker can only be silenced one case at a time, and every silenced blocker stays counted on
+the verdict line.
 
 ## What it does not do
 
 - It does not decide whether a finding is a real vulnerability. That stays with the tester.
 - It cannot tell a genuine capture from a forged one. It proves that the report agrees with the
-  evidence, not that the evidence is true. A hash is not a signature: keep a copy of the ledger
-  head where the author of the evidence cannot edit it.
-- It matches a request by method, host and target. If two accounts sent the same request, the
-  text alone does not say which one the report shows. State it with an `expect` entry.
-- A statement made only in prose, with no request or response printed next to it, is not checked,
-  apart from counts and severities that the register declares.
-- A redaction mark is trusted. `"role": "[REDACTED]"` matches any value.
+  evidence, not that the evidence is true. A hash is not a signature: whoever can write the
+  folder can rebuild the ledger. Keep the ledger head that `seal` prints where the author of the
+  evidence cannot edit it, and give it back with `--expect-head`. Without it, a rebuilt ledger
+  is not detected.
+- If two accounts sent the same request and got different answers, and the report prints the
+  request with its token redacted, the text alone does not say which account it shows. ByteProof
+  warns (BP316). State it with an `expect` entry.
+- A statement made only in prose is not checked, apart from counts and severities that the
+  register declares and a request named together with a status in one sentence or table row.
+- A redaction mark is trusted. `"role": "[REDACTED]"` matches any value. A mark cannot stand for
+  text that crosses from one record into the next.
+- A header or a piece of data printed on its own, with no request, can only be searched for in
+  all captures. When it is found nowhere, that is a warning (BP317), not a blocker.
+- Whether an endpoint marked as not applicable really is not applicable is a judgement. ByteProof
+  asks for a reason in words and warns when most of the map is closed that way (BP409).
 - It reads HTTP. Screenshots, binary protocols and tool output without requests are hashed and
   sealed but not interpreted.
 - PDF text is read on a best effort basis. Markdown and Word are the reliable inputs.
 - CVSS 2.0, 3.0 and 3.1 are scored. CVSS 4.0 vectors are recognised and reported as not scored.
-- PASS means the checks that ran found no blocker. It is not a statement about the system tested.
+- PASS means the checks that ran compared something and found no blocker. It is not a statement
+  about the system tested.
 
 ## Tests
 
@@ -191,7 +216,13 @@ the hashes of the report and the register, so it can be filed with the job.
 python -m unittest discover -s tests
 ```
 
-93 tests, standard library only, including the agent server over standard input and output.
+127 tests, standard library only, including the agent server over standard input and output.
+
+Before release the first build was attacked on purpose: reports written to lie in ways the
+checks did not expect, honest reports written in awkward but normal ways, damaged input files and
+an agent told to cheat through the server. That review produced 50 findings. The ones that could
+be closed are closed and are now tests and benchmark cases; the ones that cannot be closed by a
+tool of this kind are the limits listed above.
 
 ## Background
 

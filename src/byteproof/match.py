@@ -5,12 +5,14 @@ import base64
 import ipaddress
 import json
 import re
+from urllib.parse import unquote
 
 from . import cvss
 from .http import clean_host, split_target
 
 # Text a writer puts where a value was removed or cut short.
-_MARK_BODY = (r"\[\s*redacted[^\]\n]{0,24}\]|<\s*redacted[^>\n]{0,24}>|\bREDACTED\b|\*{3,}|\.{3,}|\u2026"
+_MARK_BODY = (r"<!--\s*(?:snip|snipped|truncated|redacted|cut|\.\.\.)[^>\n]{0,24}-->|"
+              r"\[\s*redacted[^\]\n]{0,24}\]|<\s*redacted[^>\n]{0,24}>|\bREDACTED\b|\*{3,}|\.{3,}|\u2026"
               r"|\[\s*(?:snip|snipped|truncated|\.\.\.)\s*\]|<\s*(?:snip|snipped|truncated)\s*>"
               r"|\(\s*truncated\s*\)|X{6,}")
 MARK_BODY = re.compile(_MARK_BODY, re.I)
@@ -23,40 +25,80 @@ def _wild(text, marks, squash=False):
         return None
     parts = marks.split(text)
     if squash:
-        parts = [re.sub(r"\s+", "", p) for p in parts]
-    return re.compile(".*?".join(re.escape(p) for p in parts), re.S)
+        parts = [squash_w(p) for p in parts]
+    return re.compile("(.*?)".join(re.escape(p) for p in parts), re.S)
 
 
-def value_matches(written, captured, marks=MARK_BODY, wrapped=False):
+# Header values that mean the same in any letter case and with any spacing after a comma.
+_LOOSE_HEADERS = {
+    "content-type", "content-encoding", "transfer-encoding", "connection", "cache-control", "vary", "pragma",
+    "accept", "accept-encoding", "accept-language", "accept-ranges", "access-control-allow-methods",
+    "access-control-allow-headers", "access-control-expose-headers", "access-control-allow-credentials",
+    "x-frame-options", "x-content-type-options", "strict-transport-security", "keep-alive", "upgrade",
+    "content-language", "allow", "referrer-policy", "x-xss-protection", "cross-origin-opener-policy",
+    "cross-origin-resource-policy", "cross-origin-embedder-policy",
+}
+
+
+def _header_form(name, value):
+    value = " ".join(value.split())
+    if name.lower() in _LOOSE_HEADERS:
+        value = re.sub(r"\s*([,;=])\s*", r"\1", value).lower()
+    return value
+
+
+def value_matches(written, captured, marks=MARK_BODY, wrapped=False, name=""):
     """True when a written value equals the captured one, allowing redaction marks.
 
     With wrapped=True the written value may be the first part of the captured
-    one, which is what a line wrapped by a PDF page looks like.
+    one, which is what a line wrapped by a PDF page looks like. With a header
+    name, values that HTTP reads without regard to case are compared that way.
     """
-    a, b = " ".join(written.split()), " ".join(captured.split())
+    a, b = _header_form(name, written), _header_form(name, captured)
     if a == b or (wrapped and len(a) >= 20 and b.startswith(a)):
         return True
     rx = _wild(a, marks)
     return bool(rx and (rx.fullmatch(b) or (wrapped and rx.match(b))))
 
 
+def norm_target(target):
+    """A request target in one spelling: hex in upper case, no trailing slash, query sorted."""
+    path, mark, query = target.partition("?")
+    path = unquote(path)
+    if len(path) > 1 and path.endswith("/"):
+        path = path.rstrip("/") or "/"
+    if not mark:
+        return path
+    return path + "?" + "&".join(sorted(unquote(q.replace("+", " ")) for q in query.split("&") if q))
+
+
 def target_match(written, captured, wrapped=False):
     """Compare a request target in a report with one in the evidence.
 
-    Returns "exact", "path" (the report left the query string out), "prefix"
-    (only with wrapped=True: the written target is the start of the captured
-    one) or None.
+    Returns "exact", "path" (the report left the query string out),
+    "placeholder" (part of the path is a mark such as {id} or [REDACTED], so
+    the address itself was not compared), "prefix" (only with wrapped=True:
+    the written target is the start of the captured one) or None.
     """
     _host, w = split_target(written)
-    if w == captured:
+    nw, nc = norm_target(w), norm_target(captured)
+    if nw == nc:
         return "exact"
+    cpath = nc.split("?", 1)[0]
+    if "?" not in nw and nw == cpath:
+        return "path"
     rx = _wild(w, MARK_TARGET)
-    if rx and rx.fullmatch(captured):
-        return "exact"
-    if "?" not in w:
-        cpath = captured.split("?", 1)[0]
-        if w == cpath or (rx and rx.fullmatch(cpath)):
-            return "path"
+    if rx:
+        wpath = w.split("?", 1)[0]
+        in_path = bool(MARK_TARGET.search(wpath))
+        fixed = [seg for seg in MARK_TARGET.sub("", wpath).split("/") if re.search(r"[A-Za-z0-9]", seg)]
+        if in_path and not fixed:
+            return None          # an address that is only a mark names no request
+        kind = "placeholder" if in_path else "exact"
+        if rx.fullmatch(captured) or rx.fullmatch(nc):
+            return kind
+        if "?" not in w and (rx.fullmatch(captured.split("?", 1)[0]) or rx.fullmatch(cpath)):
+            return kind if in_path else "path"
     if wrapped and len(w) >= 30 and captured.startswith(w):
         return "prefix"
     return None
@@ -66,25 +108,117 @@ def squash(text):
     return re.sub(r"\s+", "", text)
 
 
+BREAK = "\x00"
+
+
+def squash_w(text):
+    """Drop whitespace, but keep one marker where it separated two words.
+
+    Without the marker "user is not admin" and "userisnotadmin" would read
+    the same, and the end of a word could not be told from its middle.
+    """
+    return re.sub(r"\s+", "", re.sub(r"(?<=\w)\s+(?=\w)", BREAK, text))
+
+
 def body_fragments(body):
     """Yield (line offset, text) for the printed body lines that can be checked."""
+    lines = [l for l in body.splitlines() if l.strip()]
+    least = 1 if len(lines) == 1 else 2
     for offset, line in enumerate(body.splitlines()):
         text = line.strip()
         if not text or MARK_BODY.fullmatch(text):
             continue
         core = MARK_BODY.sub("", squash(text))
-        if len(re.sub(r"[\W_]+", "", core)) < 2:
+        if len(re.sub(r"[\W_]+", "", core)) < least:
             continue
         yield offset, text
 
 
-def fragment_in(fragment, squashed_haystack):
-    """True when a printed line occurs in a captured body, ignoring whitespace."""
-    needle = squash(fragment)
-    if needle in squashed_haystack or (needle.endswith(",") and needle[:-1] in squashed_haystack):
+def _is_word(ch):
+    return bool(ch) and (ch.isalnum() or ch == "_")
+
+
+def _clean_edges(hay, start, end):
+    """False when the hit begins or ends in the middle of a word or a number."""
+    if _is_word(hay[start:start + 1]) and start and _is_word(hay[start - 1]):
+        return False
+    if _is_word(hay[end - 1:end]) and _is_word(hay[end:end + 1]):
+        return False
+    return True
+
+
+def _gap_state(gap):
+    """1: the gap stays inside the record it began in. 0: still inside a nested value. -1: it left the record."""
+    depth = 0
+    for ch in gap:
+        if ch in "{[":
+            depth += 1
+        elif ch in "}]":
+            depth -= 1
+            if depth < 0:
+                return -1
+    return 1 if depth == 0 else 0
+
+
+def _gapped_find(parts, hay):
+    """Find the parts in order, each gap being text a redaction mark may stand for."""
+    open_start, open_end = not parts[0], not parts[-1]
+    parts = [p for p in parts if p]
+    if not parts:
         return True
-    rx = _wild(fragment, MARK_BODY, squash=True)
-    return bool(rx and rx.search(squashed_haystack))
+    first = parts[0]
+    start, tries = hay.find(first), 0
+    while start != -1 and tries < 60:
+        pos, ok = start + len(first), True
+        for part in parts[1:]:
+            nxt, n, found = hay.find(part, pos), 0, False
+            while nxt != -1 and n < 200:
+                state = _gap_state(hay[pos:nxt])
+                if state == 1:
+                    found = True
+                    break
+                if state == -1:
+                    break
+                nxt, n = hay.find(part, nxt + 1), n + 1
+            if not found:
+                ok = False
+                break
+            pos = nxt + len(part)
+        if ok:
+            left = open_start or not (_is_word(hay[start]) and start and _is_word(hay[start - 1]))
+            right = open_end or not (_is_word(hay[pos - 1]) and _is_word(hay[pos:pos + 1]))
+            if left and right:
+                return True
+        start, tries = hay.find(first, start + 1), tries + 1
+    return False
+
+
+_SIMPLE = re.compile(r"^\w{1,15}$")
+
+
+def fragment_in(fragment, hay):
+    """Is a printed line in a captured body? hay is the body after squash_w.
+
+    Returns True, False, or "cut" when the text is there but stops in the
+    middle of a word or a number ("count":1 against "count":10), or is one
+    word lifted out of a sentence.
+    """
+    needle = squash_w(fragment)
+    if not needle:
+        return True
+    cut = False
+    for cand in ((needle, needle[:-1]) if needle.endswith(",") and len(needle) > 1 else (needle,)):
+        pos, tries = hay.find(cand), 0
+        while pos != -1 and tries < 200:
+            end = pos + len(cand)
+            lifted = _SIMPLE.match(cand) and (hay[pos - 1:pos] == BREAK and pos or hay[end:end + 1] == BREAK)
+            if _clean_edges(hay, pos, end) and not lifted:
+                return True
+            cut = True
+            pos, tries = hay.find(cand, pos + 1), tries + 1
+    if MARK_BODY.search(fragment) and _gapped_find([squash_w(p) for p in MARK_BODY.split(fragment)], hay):
+        return True
+    return "cut" if cut else False
 
 
 # ---------------------------------------------------------------------- scope
@@ -131,7 +265,27 @@ SECRETS = {
     "session_cookie": re.compile(
         r"(?i)\b(?:set-)?cookie:[^\r\n]*?\b(?:[\w.-]*(?:sess|sid|auth|token|jwt)[\w.-]*)=([A-Za-z0-9%._~+/-]{20,})"),
     "api_key_header": re.compile(r"(?i)\bx-api-key:\s*([A-Za-z0-9._~+/=-]{16,})"),
+    "stripe_key": re.compile(r"\b[sr]k_live_[0-9A-Za-z]{16,}\b"),
+    "password_field": re.compile(
+        r"(?i)[\"']?\b(?:password|passwd|pwd|pass|secret|client_secret|api[_-]?key|apikey|access[_-]?token|"
+        r"auth[_-]?token|private[_-]?key)\b[\"']?\s*[:=]\s*[\"']?([^\s\"'&,;<>{}\[\]]{8,})"),
+    "url_credentials": re.compile(r"\b[a-z][a-z0-9+.-]{1,15}://[^\s/:@\"']{1,64}:([^\s/@\"']{4,})@[\w.-]"),
+    "aws_secret_key": re.compile(r"(?i)aws.{0,24}?secret.{0,24}?[\"'=:\s]([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+])"),
+    "reset_token_link": re.compile(r"(?i)https?://\S*(?:reset|recover|activate|verify|invite)\S*[?&](?:token|code|key)=([A-Za-z0-9._~-]{16,})"),
 }
+_NOT_SECRET = re.compile(r"(?i)redact|example|dummy|placeholder|xxxx|<|\*\*\*|^(?:true|false|null|none|string|required|changeme)$")
+
+
+def mask_secrets(text):
+    """Replace every secret-shaped value in a text with [REDACTED]."""
+    for name, rx in SECRETS.items():
+        def repl(m, name=name):
+            value = m.group(1) if m.groups() else m.group(0)
+            if _NOT_SECRET.search(value) or (name == "password_field" and value.startswith("$")):
+                return m.group(0)
+            return m.group(0).replace(value, "[REDACTED]")
+        text = rx.sub(repl, text)
+    return text
 
 
 def _b64url_json(part):
@@ -157,7 +311,7 @@ def find_secrets(text):
     for name, rx in SECRETS.items():
         for m in rx.finditer(text):
             value = m.group(1) if m.groups() else m.group(0)
-            if value in seen or re.search(r"(?i)redact|example|dummy|placeholder|xxxx|<|\*\*\*", value):
+            if value in seen or _NOT_SECRET.search(value):
                 continue
             if name == "jwt":
                 header = _b64url_json(value.split(".")[0])

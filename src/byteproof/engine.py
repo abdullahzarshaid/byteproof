@@ -10,10 +10,11 @@ from . import __version__, checks, document, evidence
 from .rules import BLOCK, GROUPS, INFO, WARN, Result
 
 CONFIG_NAME = "byteproof.json"
+MAX_PER_RULE = 100
 REPORT_NAMES = ("report.md", "report.docx", "report.pdf", "report.txt")
 
-NOTE = ("PASS means the checks that ran found no blocker. It does not say that a finding is "
-        "true, that the evidence is authentic or that the test covered more than the surface map lists.")
+NOTE = ("PASS means the checks that ran compared something and found no blocker. It does not say that a "
+        "finding is true, that the evidence is authentic or that the test covered more than the surface map lists.")
 
 
 class Context:
@@ -38,13 +39,64 @@ class Context:
         self.window = {}
         self.external = False
         self.ignore = []
+        self.expect_head = ""
         self.problems = []
         self.stats = {}
+
+    def coverage_exists(self, cfg):
+        return (self.base / str(cfg.get("coverage", "coverage.json"))).is_file()
 
 
 def _read_json(path):
     with open(path, "r", encoding="utf-8-sig") as f:
         return json.load(f)
+
+
+def _plain(value):
+    return isinstance(value, (str, int, float)) and not isinstance(value, bool)
+
+
+def clean_finding(f, label, problems):
+    """Return a finding with every field in the shape the checks expect.
+
+    Anything in another shape is dropped and named in problems, so a damaged
+    or hostile register cannot stop the run or slip through unread.
+    """
+    f = dict(f)
+    for key in ("id", "title", "status", "asset", "cwe", "cvss", "severity", "accepted_by"):
+        if key in f and f[key] is not None and not _plain(f[key]):
+            problems.append("%s: %s must be text" % (label, key))
+            f.pop(key)
+
+    def refs(value, where):
+        items = value if isinstance(value, list) else ([] if value is None else [value])
+        good = [x for x in items if isinstance(x, str)]
+        if len(good) != len(items):
+            problems.append("%s: %s must be a list of file paths" % (label, where))
+        return good
+
+    def objects(value, where):
+        items = value if isinstance(value, list) else ([] if value is None else [value])
+        good = [x for x in items if isinstance(x, dict)]
+        if len(good) != len(items):
+            problems.append("%s: every entry of %s must be an object" % (label, where))
+        return good
+
+    f["evidence"] = refs(f.get("evidence"), "evidence")
+    f["expect"] = objects(f.get("expect"), "expect")
+    f["counts"] = objects(f.get("counts"), "counts")
+    retest = f.get("retest")
+    if retest is None:
+        f.pop("retest", None)
+    elif not isinstance(retest, dict):
+        problems.append("%s: retest must be an object" % label)
+        f.pop("retest")
+    else:
+        retest = dict(retest)
+        retest["evidence"] = refs(retest.get("evidence"), "retest.evidence")
+        retest["expect"] = objects(retest.get("expect"), "retest.expect")
+        f["retest"] = retest
+    return f
 
 
 def _first(base, names):
@@ -54,6 +106,27 @@ def _first(base, names):
     return None
 
 
+def _surface_from(data):
+    """Endpoints from a surface map: our own list, or an OpenAPI document."""
+    if isinstance(data, dict) and isinstance(data.get("paths"), dict) and "endpoints" not in data:
+        verbs = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
+        return ["%s %s" % (verb.upper(), path) for path, item in data["paths"].items() if isinstance(item, dict)
+                for verb in verbs if verb in item]
+    items = data.get("endpoints") if isinstance(data, dict) else data
+    if not isinstance(items, list):
+        raise ValueError('it must hold a list of endpoints under the key "endpoints", or be an OpenAPI document')
+    return items
+
+
+def _day(value):
+    from datetime import datetime as _dt
+    try:
+        _dt.fromisoformat(str(value).replace("Z", "+00:00"))
+        return isinstance(value, str)
+    except ValueError:
+        return False
+
+
 def load(base, report=None, evidence_dir=None):
     """Read everything the engagement folder holds. Missing parts are simply not checked."""
     ctx = Context(base)
@@ -61,6 +134,9 @@ def load(base, report=None, evidence_dir=None):
     if cfg_path.is_file():
         try:
             ctx.config = _read_json(cfg_path)
+            if not isinstance(ctx.config, dict):
+                ctx.config = {}
+                raise ValueError("it must be a JSON object")
         except (ValueError, OSError) as exc:
             ctx.problems.append("%s could not be read: %s" % (CONFIG_NAME, exc))
     cfg = ctx.config
@@ -75,6 +151,9 @@ def load(base, report=None, evidence_dir=None):
     ctx.ledger_name = ctx.ledger_path.name
     ctx.ledger_exists = ctx.ledger_path.is_file()
     ctx.ledger_entries, ctx.ledger_raw, ctx.ledger_problems = evidence.read_ledger(ctx.ledger_path)
+    # Text that was typed in through the agent server is kept as a note. It is never
+    # read as a capture, so it cannot support a finding, a line of the report or coverage.
+    ctx.index.set_notes(k for k, e in evidence.latest_entries(ctx.ledger_entries).items() if e.get("origin") == "asserted")
 
     def optional(key, default_names):
         if cfg.get(key):
@@ -89,9 +168,18 @@ def load(base, report=None, evidence_dir=None):
     if path:
         try:
             data = _read_json(path)
-            ctx.findings = data.get("findings", []) if isinstance(data, dict) else list(data)
-            ctx.findings = [f for f in ctx.findings if isinstance(f, dict)]
             ctx.findings_path = path
+            items = data.get("findings") if isinstance(data, dict) else data
+            if not isinstance(items, list):
+                ctx.problems.append('%s must hold a list of findings under the key "findings"' % path.name)
+            else:
+                ctx.findings = []
+                for n, f in enumerate(items, 1):
+                    if not isinstance(f, dict):
+                        ctx.problems.append("%s: entry %d is not an object and was not checked" % (path.name, n))
+                        continue
+                    label = "%s, finding %s" % (path.name, f.get("id") if _plain(f.get("id")) else n)
+                    ctx.findings.append(clean_finding(f, label, ctx.problems))
         except (ValueError, OSError) as exc:
             ctx.problems.append("%s could not be read: %s" % (path.name, exc))
 
@@ -107,13 +195,17 @@ def load(base, report=None, evidence_dir=None):
     if path:
         try:
             if path.suffix.lower() == ".json":
-                data = _read_json(path)
-                ctx.surface = data.get("endpoints", []) if isinstance(data, dict) else list(data)
+                items = _surface_from(_read_json(path))
+                ctx.surface = [x for x in items if isinstance(x, (str, dict))]
+                if len(ctx.surface) != len(items):
+                    ctx.problems.append("%s: some entries are neither text nor an object and were dropped" % path.name)
             else:
                 ctx.surface = [l.strip() for l in path.read_text(encoding="utf-8").splitlines()
                                if l.strip() and not l.lstrip().startswith("#")]
             raw = path.read_bytes()
             ctx.tracked[evidence.rel(ctx.base, path)] = {"sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw)}
+            if not ctx.surface and (ctx.index.exchanges or ctx.coverage_exists(cfg)):
+                ctx.problems.append("%s lists no endpoint, so coverage cannot be judged" % path.name)
         except (ValueError, OSError) as exc:
             ctx.problems.append("%s could not be read: %s" % (path.name, exc))
 
@@ -121,16 +213,50 @@ def load(base, report=None, evidence_dir=None):
     if path:
         try:
             data = _read_json(path)
-            ctx.coverage = data.get("rows", []) if isinstance(data, dict) else list(data)
-            ctx.coverage = [r for r in ctx.coverage if isinstance(r, dict)]
+            items = data.get("rows") if isinstance(data, dict) else data
+            if not isinstance(items, list):
+                raise ValueError('it must hold a list of rows under the key "rows"')
+            ctx.coverage = []
+            for r in items:
+                if not isinstance(r, dict) or not _plain(r.get("endpoint", "")):
+                    ctx.problems.append("%s: a row is not an object with an endpoint and was dropped" % path.name)
+                    continue
+                r = dict(r)
+                ev = r.get("evidence")
+                ev = ev if isinstance(ev, list) else ([] if ev is None else [ev])
+                r["evidence"] = [str(x) for x in ev if _plain(x)]
+                ctx.coverage.append(r)
         except (ValueError, OSError) as exc:
             ctx.problems.append("%s could not be read: %s" % (path.name, exc))
 
-    scope = cfg.get("scope") or {}
-    ctx.scope_hosts = [str(h) for h in scope.get("hosts", [])]
-    ctx.window = scope.get("window") or {}
+    if ev_dir.is_dir() and not ctx.index.files and (ctx.document is not None or ctx.findings):
+        ctx.problems.append("the evidence folder %s holds no files, so nothing could be compared" % ev_dir)
+    scope = cfg.get("scope")
+    if scope is not None and not isinstance(scope, dict):
+        ctx.problems.append("%s: scope must be an object with hosts and window" % CONFIG_NAME)
+    scope = scope if isinstance(scope, dict) else {}
+    hosts = scope.get("hosts", [])
+    if not isinstance(hosts, list) or not all(isinstance(h, str) for h in hosts):
+        ctx.problems.append("%s: scope.hosts must be a list of host names" % CONFIG_NAME)
+        hosts = []
+    ctx.scope_hosts = [h for h in hosts if h.strip()]
+    window = scope.get("window")
+    if window is not None and not isinstance(window, dict):
+        ctx.problems.append("%s: scope.window must be an object with start and end" % CONFIG_NAME)
+    ctx.window = {}
+    for key in ("start", "end"):
+        value = (window if isinstance(window, dict) else {}).get(key)
+        if value in (None, ""):
+            continue
+        if _day(value):
+            ctx.window[key] = value
+        else:
+            ctx.problems.append("%s: scope.window.%s is not a date such as 2026-01-05" % (CONFIG_NAME, key))
+    head = cfg.get("ledger_head")
+    ctx.expect_head = head.strip().lower() if isinstance(head, str) else ""
     ctx.external = bool(cfg.get("external", False))
-    ctx.ignore = [i for i in cfg.get("ignore", []) if isinstance(i, dict)]
+    ignore = cfg.get("ignore", [])
+    ctx.ignore = [i for i in (ignore if isinstance(ignore, list) else []) if isinstance(i, dict)]
     return ctx
 
 
@@ -145,8 +271,10 @@ def seal(ctx, accept_changes=False):
 
 def _ignored(result, rules):
     for rule in rules:
-        if rule.get("rule") != result.rule or not str(rule.get("reason", "")).strip():
+        if rule.get("rule") != result.rule or not checks._says_something(rule.get("reason")):
             continue
+        if result.level == BLOCK and not (rule.get("subject") or rule.get("where")):
+            continue     # a blocker is silenced one case at a time, never a whole rule
         if rule.get("subject") and str(rule["subject"]) not in result.subject:
             continue
         if rule.get("where") and str(rule["where"]) not in result.where:
@@ -195,7 +323,27 @@ def run(ctx, only=None, strict=False):
     kept.sort(key=lambda r: (order[r.level], GROUPS.index(r.group), r.rule, r.subject))
     blockers = sum(1 for r in kept if r.level == BLOCK)
     warnings = sum(1 for r in kept if r.level == WARN)
+    ignored_blockers = sum(1 for d in ignored if d["level"] == BLOCK)
+    if strict:
+        blockers += ignored_blockers
+    shown, per_rule, hidden = [], {}, {}
+    for r in kept:
+        per_rule[r.rule] = per_rule.get(r.rule, 0) + 1
+        if per_rule[r.rule] <= MAX_PER_RULE:
+            shown.append(r)
+        else:
+            hidden[r.rule] = hidden.get(r.rule, 0) + 1
+    kept = shown
     failed = bool(blockers or ctx.problems)
+    # PASS has to mean that something was compared. An empty folder, a report with no
+    # proof in it or a register with no finding is "not checked", not passed.
+    rep = ctx.stats.get("report", {})
+    compared = rep.get("requests", 0) + rep.get("responses_only", 0) + rep.get("loose_blocks", 0)
+    compared += ctx.stats.get("findings", {}).get("with_evidence", 0)
+    compared += ctx.stats.get("coverage", {}).get("endpoints", 0)
+    if "integrity" in ran and ctx.ledger_exists:
+        compared += len(evidence.latest_entries(ctx.ledger_entries))
+    state = "FAIL" if failed else ("PASS" if compared else "NOT CHECKED")
 
     def digest(path):
         return hashlib.sha256(Path(path).read_bytes()).hexdigest() if path and Path(path).is_file() else None
@@ -204,14 +352,19 @@ def run(ctx, only=None, strict=False):
         "tool": "byteproof", "version": __version__,
         "engagement": ctx.name,
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "verdict": "FAIL" if failed else "PASS",
-        "blockers": blockers, "warnings": warnings,
+        "verdict": state,
+        "blockers": blockers, "warnings": warnings, "ignored_blockers": ignored_blockers,
         "checks_run": ran, "not_checked": skipped,
         "input_problems": list(ctx.problems),
         "evidence": {
             "files": len(ctx.index.files), "exchanges": len(ctx.index.exchanges),
             "ledger_entries": len(ctx.ledger_entries),
             "ledger_head": evidence.ledger_head(ctx.ledger_raw) if ctx.ledger_raw else None,
+            "ledger_head_expected": ctx.expect_head or None,
+            "not_read": sorted(k for k, i in ctx.index.files.items()
+                               if not i.get("exchanges") and not i.get("paired_with") and not i.get("note"))[:50],
+            "notes": sorted(ctx.index.notes),
+            "left_out": ["%s (%s)" % pair for pair in ctx.index.skipped][:50],
         },
         "inputs": {
             "findings_sha256": digest(ctx.findings_path),
@@ -221,6 +374,7 @@ def run(ctx, only=None, strict=False):
         },
         "stats": ctx.stats,
         "results": [r.to_dict() for r in kept],
+        "not_listed": hidden,
         "ignored": ignored,
         "note": NOTE,
     }

@@ -209,7 +209,8 @@ def write(base, clean):
         "scope": {"hosts": [HOST], "window": {"start": "2026-01-05", "end": "2026-01-16"}},
         "external": False, "ignore": [],
     }
-    files = _evidence(token, clean)
+    # The clean copy is what a pack looks like when it is ready to share: tokens masked.
+    files = _evidence("[REDACTED]" if clean else token, clean)
     files.update({
         engine.CONFIG_NAME: json.dumps(config, indent=2) + "\n",
         "findings.json": json.dumps(_findings(clean), indent=2) + "\n",

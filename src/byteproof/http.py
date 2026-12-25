@@ -20,6 +20,15 @@ METHODS = "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE|CONNECT"
 REQ_LINE = re.compile(r"^(%s)[ \t]+(\S+)[ \t]+(HTTP/\d(?:\.\d)?)$" % METHODS)
 REQ_LINE_LOOSE = re.compile(
     r"^(%s)[ \t]+(/\S*|https?://\S+)(?:[ \t]+(HTTP/\d(?:\.\d)?))?$" % METHODS)
+# A report writer is less exact than a proxy: other verbs, lower case, a label or a line
+# number in front, an address printed with its spaces decoded.
+MORE_METHODS = METHODS + "|PROPFIND|PROPPATCH|MKCOL|COPY|MOVE|LOCK|UNLOCK|REPORT|SEARCH|PURGE|LINK|UNLINK|QUERY"
+REQ_LINE_REPORT = re.compile(
+    r"^(%s)[ \t]+((?:/|https?://)\S*(?:[ \t]+\S+)*?)(?:[ \t]+(HTTP/\d(?:\.\d)?))?$" % MORE_METHODS, re.I)
+_LABEL = re.compile(r"^(?:\d{1,4}[ \t]*[:.|)]?[ \t]+|(?:request|response|req|resp|sent|received|answer)[ \t]*[:>-]+[ \t]*)", re.I)
+BARE_STATUS = re.compile(r"^([1-5]\d\d)[ \t]+([A-Z][A-Za-z-]+(?: [A-Za-z-]+){0,4})$")
+_PSEUDO = re.compile(r"^:(method|path|authority|scheme|status):[ \t]*(.*)$", re.I)
+_OPEN_TAG = re.compile(r"<(/?)(html|body|pre|code|textarea|script)\b", re.I)
 STATUS_LINE = re.compile(r"^(HTTP/\d(?:\.\d)?)[ \t]+(\d{3})(?:[ \t]+(.*))?$")
 HEADER_LINE = re.compile(r"^(:?[A-Za-z0-9!#$%&'*+.^_`|~-]+):[ \t]?(.*)$")
 CURL_LINE = re.compile(r"^(?:[$>#]\s+|PS [^>]*>\s*)?curl(?:\.exe)?\s+(.+)$")
@@ -104,19 +113,24 @@ class Exchange:
             if low == "x-api-key":
                 return "[REDACTED]"
             return value
+        def hide(body):
+            if not redact:
+                return body
+            from .match import mask_secrets
+            return mask_secrets(body)
         lines = []
         if self.method:
-            lines.append(" ".join(x for x in (self.method, self.target, self.version or "HTTP/1.1") if x))
+            lines.append(" ".join(x for x in (self.method, hide(self.target), self.version or "HTTP/1.1") if x))
             lines += ["%s: %s" % (k, clean(k, v)) for k, v in self.req_headers]
             lines.append("")
             if self.req_body:
-                lines += [self.req_body, ""]
+                lines += [hide(self.req_body), ""]
         if self.status is not None:
             lines.append(" ".join(x for x in (self.resp_version or "HTTP/1.1", str(self.status), self.reason) if x))
             lines += ["%s: %s" % (k, clean(k, v)) for k, v in self.resp_headers]
             lines.append("")
             if self.resp_body:
-                lines.append(self.resp_body)
+                lines.append(hide(self.resp_body))
         return "\n".join(lines).rstrip("\n") + "\n"
 
     def summary(self):
@@ -128,12 +142,19 @@ class Exchange:
 
 
 def decode_bytes(data):
-    """Decode capture bytes, honouring a byte order mark (PowerShell writes UTF-16)."""
+    """Decode capture bytes, honouring a byte order mark (PowerShell writes UTF-16).
+
+    Text that is not valid UTF-8 is read as Windows-1252, which is what an
+    older proxy or a Western European server page usually is.
+    """
     if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
         return data.decode("utf-16", errors="replace")
     if data[:3] == b"\xef\xbb\xbf":
-        return data[3:].decode("utf-8", errors="replace")
-    return data.decode("utf-8", errors="replace")
+        data = data[3:]
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("cp1252", errors="replace")
 
 
 def is_binary(data):
@@ -245,12 +266,88 @@ def _from_curl(argline):
     return ex
 
 
+def _depseudo(lines):
+    """Rewrite HTTP/2 pseudo-header blocks (:method, :path, :status) as ordinary lines."""
+    if not any(l.lstrip()[:1] == ":" and _PSEUDO.match(l.strip()) for l in lines):
+        return lines
+    out, i = [], 0
+    while i < len(lines):
+        if not _PSEUDO.match(lines[i].strip()):
+            out.append(lines[i])
+            i += 1
+            continue
+        fields, j = {}, i
+        while j < len(lines) and _PSEUDO.match(lines[j].strip()):
+            m = _PSEUDO.match(lines[j].strip())
+            fields[m.group(1).lower()] = m.group(2).strip()
+            j += 1
+        if "status" in fields:
+            first, used = "HTTP/2 %s" % fields["status"], "status"
+        elif "method" in fields and "path" in fields:
+            first, used = "%s %s HTTP/2" % (fields["method"].upper(), fields["path"]), "method"
+        else:
+            out += lines[i:j]
+            i = j
+            continue
+        out.append(first)
+        for line in lines[i:j]:      # same number of lines out as in, so line numbers stay true
+            name, value = _PSEUDO.match(line.strip()).groups()
+            if name.lower() == used:
+                continue
+            out.append("Host: %s" % value.strip() if name.lower() == "authority" else line.strip())
+        i = j
+    return out
+
+
+def _declared_end(lines, start, cur, crlf, req_rx):
+    """Last line of a response body, when Content-Length agrees with the text that follows.
+
+    The length is trusted only when the body it describes ends at the end of
+    the file or right before the next request or status line. Inside that
+    span, text that reads like HTTP is body text (a help page, an echo
+    endpoint), not another exchange.
+    """
+    raw = cur.header("content-length")
+    if raw is None or not raw.strip().isdigit():
+        return 0
+    want, cost, total = int(raw.strip()), (2 if crlf else 1), 0
+    if want == 0:
+        return 0
+    for k in range(start, len(lines)):
+        total += len(lines[k].encode("utf-8", "replace"))
+        if total > want:
+            return 0
+        if want in (total, total + cost):
+            rest = next((l.strip() for l in lines[k + 1:] if l.strip()), "")
+            if not rest or req_rx.match(rest) or STATUS_LINE.match(rest) or CURL_LINE.match(rest):
+                return k + 1
+            return 0
+        total += cost
+    return 0
+
+
+def _inside_markup(body):
+    """True when the body so far has an HTML element still open (a page, a pre block)."""
+    depth = {}
+    for _n, raw in body:
+        for m in _OPEN_TAG.finditer(raw):
+            name = m.group(2).lower()
+            depth[name] = depth.get(name, 0) + (-1 if m.group(1) else 1)
+    return any(v > 0 for v in depth.values())
+
+
 def parse_text(text, source="", loose=False):
-    """Parse raw HTTP text. With loose=True a request line may omit the version."""
+    """Parse raw HTTP text.
+
+    With loose=True (text printed in a report) a request line may omit the
+    version, use other verbs or lower case, and carry a label in front.
+    """
+    crlf = "\r\n" in text
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    lines = _decurl(_join_continuations(lines))
-    req_rx = REQ_LINE_LOOSE if loose else REQ_LINE
+    lines = _depseudo(_decurl(_join_continuations(lines)))
+    req_rx = REQ_LINE_REPORT if loose else REQ_LINE
     out, cur, mode, body = [], None, None, []
+    protect = 0
 
     def flush():
         nonlocal body
@@ -266,6 +363,15 @@ def parse_text(text, source="", loose=False):
 
     for number, raw in enumerate(lines, 1):
         line = raw.strip()
+        if mode == "resp_body" and number <= protect:
+            body.append((number, raw))
+            continue
+        if loose and mode not in ("req_headers", "resp_headers"):
+            line = _LABEL.sub("", line, count=1) if _LABEL.match(line) and (
+                req_rx.match(_LABEL.sub("", line, count=1)) or STATUS_LINE.match(_LABEL.sub("", line, count=1))) else line
+            bare = BARE_STATUS.match(line)
+            if bare and (cur is None or cur.status is None or mode in ("resp_body", None)) and mode != "req_body":
+                line = "HTTP/1.1 %s %s" % (bare.group(1), bare.group(2))
         curl = None
         if mode not in ("req_headers", "resp_headers") and "http" in line.lower():
             curl = CURL_LINE.match(line)
@@ -279,13 +385,18 @@ def parse_text(text, source="", loose=False):
                 mode = "after_curl"
                 continue
         m = req_rx.match(line)
+        if m and loose and not m.group(3) and (" " in m.group(2).strip() or not m.group(1).isupper()):
+            m = None        # words after a verb, with no version: a sentence, not a request line
+        if (m or STATUS_LINE.match(line)) and mode == "resp_body" and not loose and _inside_markup(body):
+            body.append((number, raw))
+            continue
         if m:
             flush()
             if not (cur is not None and cur.from_curl and cur.status is None and mode == "after_curl"):
                 cur = Exchange(line=number)
                 out.append(cur)
-            cur.method, cur.version = m.group(1), m.group(3) or ""
-            host, cur.target = split_target(m.group(2))
+            cur.method, cur.version = m.group(1).upper(), m.group(3) or ""
+            host, cur.target = split_target(m.group(2).strip().replace(" ", "%20"))
             if host:
                 cur.host = clean_host(host)
             cur.req_headers, cur.from_curl = [], False
@@ -305,6 +416,8 @@ def parse_text(text, source="", loose=False):
         if mode in ("req_headers", "resp_headers"):
             if line == "":
                 mode = "req_body" if mode == "req_headers" else "resp_body"
+                if mode == "resp_body" and not loose:
+                    protect = _declared_end(lines, number, cur, crlf, req_rx)
                 continue
             h = HEADER_LINE.match(line)
             if h and not h.group(2).startswith("//"):
@@ -329,24 +442,38 @@ def parse_text(text, source="", loose=False):
     return kept
 
 
+def _obj(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _har_headers(value):
+    return [(str(h.get("name", "")), str(h.get("value", ""))) for h in (value if isinstance(value, list) else [])
+            if isinstance(h, dict)]
+
+
 def parse_har(text, source=""):
-    data = json.loads(text)
+    data = _obj(json.loads(text))
+    entries = _obj(data.get("log")).get("entries")
+    if not isinstance(entries, list):
+        raise ValueError("the HAR file has no list of entries")
     out = []
-    for entry in (data.get("log") or {}).get("entries") or []:
-        req, resp = entry.get("request") or {}, entry.get("response") or {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        req, resp = _obj(entry.get("request")), _obj(entry.get("response"))
         ex = Exchange(source=source, index=len(out))
         ex.method = str(req.get("method") or "").upper()
         host, ex.target = split_target(str(req.get("url") or ""))
         ex.host = clean_host(host)
         ex.version = str(req.get("httpVersion") or "")
-        ex.req_headers = [(h.get("name", ""), h.get("value", "")) for h in req.get("headers") or []]
-        ex.req_body = str((req.get("postData") or {}).get("text") or "")
+        ex.req_headers = _har_headers(req.get("headers"))
+        ex.req_body = str(_obj(req.get("postData")).get("text") or "")
         status = resp.get("status")
-        if isinstance(status, int) and status > 0:
+        if isinstance(status, int) and not isinstance(status, bool) and status > 0:
             ex.status = status
             ex.reason = str(resp.get("statusText") or "")
-            ex.resp_headers = [(h.get("name", ""), h.get("value", "")) for h in resp.get("headers") or []]
-            content = resp.get("content") or {}
+            ex.resp_headers = _har_headers(resp.get("headers"))
+            content = _obj(resp.get("content"))
             body = content.get("text") or ""
             if content.get("encoding") == "base64" and body:
                 try:
@@ -418,6 +545,36 @@ def _burp_time(value):
     return ""
 
 
+_PS_CALL = re.compile(r"(?im)^.*\b(?:Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b(.*)$")
+_PS_RAW = re.compile(r"(?m)^RawContent\s*:\s?(HTTP/\d.*)$")
+
+
+def _from_powershell(text):
+    """A PowerShell web request printed with its RawContent field, rewritten as an exchange.
+
+    Only the request line and the Host can be known from the command, so that is all
+    that is written for the request. Without RawContent there is no answer to read.
+    """
+    call, raw = _PS_CALL.search(text), _PS_RAW.search(text)
+    if not call or not raw or raw.start() < call.start():
+        return ""
+    args = call.group(1)
+    url = re.search(r"(?i)(?:-Uri\s+)?[\"']?(https?://[^\s\"']+)", args)
+    if not url:
+        return ""
+    method = re.search(r"(?i)-Method\s+[\"']?([A-Za-z]+)", args)
+    host, target = split_target(url.group(1))
+    answer = [raw.group(1)]
+    for line in text[raw.end():].split("\n")[1:]:
+        if re.match(r"^[A-Za-z]\w*\s*:", line):       # the next field of the printed object
+            break
+        answer.append(re.sub(r"^ {1,20}", "", line.rstrip("\r")))
+    request = ["%s %s HTTP/1.1" % ((method.group(1) if method else "GET").upper(), target or "/")]
+    if host:
+        request.append("Host: " + host)
+    return "\n".join(request + [""] + answer).rstrip() + "\n"
+
+
 def parse_capture(data, source=""):
     """Return (kind, exchanges) for the bytes of one evidence file."""
     if len(data) > MAX_TEXT:
@@ -431,7 +588,10 @@ def parse_capture(data, source=""):
             return "har", parse_har(text, source)
         if head.startswith("<") and "<items" in text[:4000] and "<item>" in text:
             return "burp_xml", parse_burp(text, source)
-    except (ValueError, ET.ParseError, json.JSONDecodeError):
+    except (ValueError, ET.ParseError, json.JSONDecodeError, TypeError, AttributeError, KeyError):
         return "unreadable", []
+    shell = _from_powershell(text)
+    if shell:
+        return "powershell", parse_text(shell, source)
     exchanges = parse_text(text, source)
     return ("http" if exchanges else "other"), exchanges

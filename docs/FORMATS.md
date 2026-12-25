@@ -14,6 +14,7 @@ of checks is reported as not checked.
     "hosts": ["app.example.test", "*.api.example.test", "192.0.2.0/24"],
     "window": { "start": "2026-01-05", "end": "2026-01-16" }
   },
+  "ledger_head": "",
   "external": false,
   "ignore": [
     { "rule": "BP702", "reason": "Internal pack, never leaves the team." }
@@ -27,23 +28,36 @@ of checks is reported as not checked.
   header, or by the time recorded in a HAR or Burp export.
 - `external: true` turns secret-shaped strings in the evidence into blockers. Use it for the
   pack that leaves your hands.
-- `ignore` silences a rule, optionally narrowed with `subject` and `where` (substring match).
-  An entry without a `reason` is not applied. Ignored results stay visible in the verdict.
+- `ledger_head` is the head that `byteproof seal` printed. When it is set (or given with
+  `--expect-head`), a ledger with another head is a blocker (BP110). The first 12 characters or
+  more are enough.
+- `ignore` silences a rule, narrowed with `subject` and `where` (substring match). An entry is
+  applied only when its `reason` says something in words. A blocker is silenced only by an entry
+  that names a `subject` or a `where`, so one case at a time. Ignored results stay visible in
+  the verdict, the verdict line counts the silenced blockers, and `--strict` counts them as
+  blockers again.
+- A wrong type anywhere in this file (a scope that is not an object, a date that is not a date)
+  is reported as an input problem and fails the verdict; it is never silently skipped.
 - `findings`, `report`, `surface`, `coverage` and `ledger` can name files other than the defaults.
 
 ## Captures
 
 | Kind | How it is recognised |
 |---|---|
-| Raw HTTP text | A request line with its version, headers, a blank line, the body, then a status line. One file can hold many exchanges. |
+| Raw HTTP text | A request line with its version, headers, a blank line, the body, then a status line. One file can hold many exchanges. The HTTP/2 form with `:method`, `:path` and `:status` lines is read too. |
+| PowerShell output | An `Invoke-WebRequest` or `Invoke-RestMethod` line with a URL, followed by the printed `RawContent` field. |
 | curl verbose output | Lines that start with `> ` and `< `. Progress and `* ` lines are dropped. |
 | curl command and response | A `curl ...` line with a URL, followed by the output of `-i`. |
 | HAR | JSON with `log.entries`. Base64 bodies are decoded. |
 | Burp Suite XML | "Save items" export. Base64 requests and responses are decoded. |
 | Request and response in two files | `01-request.txt` and `01-response.txt` in one folder are joined. |
 
-Files written by PowerShell redirection (UTF-16) are read correctly. Anything else, such as a
-screenshot, is hashed and sealed but not interpreted. XML that declares entities is refused.
+Files written by PowerShell redirection (UTF-16) and files in Windows-1252 are read correctly.
+Anything else, such as a screenshot, is hashed and sealed but not interpreted, and the verdict
+names the files that were not read (BP107). XML that declares entities is refused. A link or
+junction that leads out of the evidence folder is not followed. HTTP text inside a response body
+(an example on a documentation page) is not read as a second exchange. Files under
+`evidence/asserted/` are notes: they are sealed, and never read as captures.
 
 ## findings.json
 
@@ -79,30 +93,43 @@ screenshot, is hashed and sealed but not interpreted. XML that declares entities
 ```
 
 - `status` is one of `draft`, `confirmed`, `fixed`, `not_fixed`, `accepted`, `withdrawn`.
-  `confirmed`, `fixed` and `not_fixed` need evidence. `fixed` and `not_fixed` also need
-  `retest.evidence`.
+  `confirmed`, `fixed`, `not_fixed` and `accepted` need evidence. `fixed` and `not_fixed` also
+  need `retest.evidence`: a capture of the same request as the original, and for `fixed` one
+  that shows a different answer. `accepted` needs `accepted_by` with the name of a person. A
+  `draft` is not checked and must not appear in the report.
 - `expect` states what a capture must show. One entry passes when at least one exchange in the
   capture meets every condition in it: `method`, `target`, `status` (a number or a list),
   `body_contains`, `body_not_contains`, `header` and `request_header` (name to expected text).
-  With `expect` present, the automatic refusal check (BP204, BP205) is not applied, so a finding
-  whose proof is a refusal or an error can say so.
+  When an `expect` entry names a `status`, the automatic refusal check (BP204, BP205) is not
+  applied, so a finding whose proof is a refusal or an error can say so; BP220 then notes it for
+  a person to read.
 - `counts` recomputes a number. `method` is `exchanges` (how many exchanges, optionally with a
   given `status`), `regex` (matches of `pattern` in the response bodies), `json_array` (length
   of the array at dotted `path`, summed over the captures) or `json_value` (the value at `path`).
 
 ## The report
 
-Proof is read from code blocks only:
+Proof is read from code blocks first:
 
-- Markdown: fenced blocks.
+- Markdown: fenced blocks, indented blocks and quoted blocks.
+- HTML: `pre` and `code` elements.
 - Word: paragraphs in a monospace font or in a style whose name contains a word such as Code,
   Evidence or Source.
 - PDF: lines set in a monospace font. Needs `pip install "byteproof[pdf]"`.
 - Plain text with no marked code: regions are located by their HTTP lines; body text in them is
-  not checked.
+  compared only where it reads as data.
 
-In a block, a request line may leave out the HTTP version. Redaction is accepted: `[REDACTED]`,
-`***`, `...` and `[truncated]` stand for any text in a target, a header value or a body line.
+Outside code blocks, a request named together with a status in one sentence or one table row is
+checked too. Written as full HTTP lines it is a blocker when no capture agrees; in looser words
+it is a warning (BP313). A block that looks like proof but cannot be read is reported (BP314).
+
+In a block, a request line may leave out the HTTP version, carry a label such as `Request:` or a
+line number, or use a lower-case method. A percent-encoded address and its decoded form are the
+same address. Request headers that say who is asking (`Authorization`, `Cookie`, `Host`,
+`Origin` and any `X-` header) must agree with the capture. Redaction is accepted: `[REDACTED]`,
+`***`, `...`, `[truncated]` and `<!-- snip -->` stand for any text in a target, a header value
+or a body line. A mark cannot stand for a whole address, and cannot bridge two records. A value
+may not be cut in the middle of a word or a number without a mark.
 Whitespace and line breaks in a body are ignored, so pretty-printed JSON matches a compact capture.
 A request block followed by a separate response block is read as one exchange.
 
@@ -111,6 +138,8 @@ A request block followed by a separate response block is read as one exchange.
 ```json
 { "endpoints": [ { "method": "GET", "path": "/api/notes/{id}" }, "DELETE /api/notes/{id}" ] }
 ```
+
+An OpenAPI document (a JSON file with `paths`) is accepted as the surface map as it is.
 
 ```json
 {
@@ -128,12 +157,16 @@ The surface map is the list of endpoints found at the start of the test. It is s
 evidence, so removing an endpoint later is caught. `disposition` is `pass`, `finding`,
 `not_applicable` (needs a `reason`), `waived` (needs a `reason` and an `authority`), or `gap` or
 `pending`, which keep the endpoint open. `pass` and `finding` need a listed capture that holds a
-request with that method to that path, with a response. `byteproof surface` prints the endpoints
-seen in the evidence as a starting draft.
+request with that method to that path, with a response. A reason has to say something in words,
+and an authority has to name a person. `pass` on an endpoint that only ever answered 401 is a
+warning (BP408). A map that lists fewer endpoints than the evidence reaches outside it is a
+blocker (BP410). `byteproof surface` prints the endpoints seen in the evidence as a starting
+draft.
 
 ## The ledger
 
 `byteproof.ledger.jsonl` has one JSON object per line: sequence number, path, SHA-256, size,
 origin, time, and the SHA-256 of the line before it. `byteproof seal` only appends. A file that
 changed after sealing is refused unless `--accept-changes` is given, which appends a line that
-names the line it replaces. The last line's hash is the ledger head; `seal` prints it.
+names the line it replaces and is reported at every later check (BP109). The last line's hash
+is the ledger head; `seal` prints it. Keep it somewhere the author of the evidence cannot edit.

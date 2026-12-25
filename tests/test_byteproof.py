@@ -50,6 +50,8 @@ class Workspace(unittest.TestCase):
         return engine.run(engine.load(self.tmp), **kw)
 
 
+TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyLmIiLCJyb2xlIjoibWVtYmVyIn0.c2lnbmF0dXJlLW9mLXRoZS10ZXN0"
+
 RAW = """GET /api/users/7 HTTP/1.1
 Host: app.example.test
 Authorization: Bearer [REDACTED]
@@ -85,6 +87,28 @@ class CvssTests(unittest.TestCase):
 
 
 class CaptureTests(unittest.TestCase):
+    def test_powershell_output_with_raw_content(self):
+        text = ("PS C:\\> Invoke-WebRequest -Uri https://app.example.test/api/users/42 -Method Post\n\n"
+                "StatusCode        : 200\nRawContent        : HTTP/1.1 200 OK\n"
+                "                    Content-Type: application/json\n                    \n"
+                "                    {\"id\":42}\nHeaders           : {[Content-Type, application/json]}\n")
+        kind, found = http.parse_capture(text.encode(), "p.txt")
+        self.assertEqual((kind, len(found)), ("powershell", 1))
+        e = found[0]
+        self.assertEqual((e.method, e.target, e.host, e.status, e.resp_body.strip()),
+                         ("POST", "/api/users/42", "app.example.test", 200, '{"id":42}'))
+
+    def test_http2_pseudo_headers(self):
+        text = ":method: GET\n:path: /api/users/7\n:authority: app.example.test\n:scheme: https\naccept: */*\n\n:status: 200\ncontent-type: application/json\n\n{\"id\":7}\n"
+        e = http.parse_capture(text.encode(), "h2.txt")[1][0]
+        self.assertEqual((e.method, e.target, e.host, e.status), ("GET", "/api/users/7", "app.example.test", 200))
+
+    def test_example_inside_a_page_is_not_a_second_exchange(self):
+        page = ("GET /docs HTTP/1.1\nHost: app.example.test\n\nHTTP/1.1 200 OK\nContent-Type: text/html\n\n"
+                "<html><body><pre>\nGET /api/admin/users HTTP/1.1\nHost: app.example.test\n\nHTTP/1.1 200 OK\n\n[{\"id\":1}]\n</pre></body></html>\n")
+        found = http.parse_capture(page.encode(), "d.txt")[1]
+        self.assertEqual([(e.method, e.target) for e in found], [("GET", "/docs")])
+
     def test_raw_text(self):
         (ex,) = http.parse_text(RAW, "a.txt")
         self.assertEqual((ex.method, ex.target, ex.host, ex.status), ("GET", "/api/users/7", "app.example.test", 200))
@@ -148,7 +172,11 @@ class MatchTests(unittest.TestCase):
         self.assertEqual(match.target_match("https://app.example.test/api/users/7", "/api/users/7"), "exact")
         self.assertEqual(match.target_match("/api/users", "/api/users?page=2"), "path")
         self.assertIsNone(match.target_match("/api/users?page=3", "/api/users?page=2"))
-        self.assertEqual(match.target_match("/api/users/[REDACTED]/notes", "/api/users/7/notes"), "exact")
+        self.assertEqual(match.target_match("/api/users/[REDACTED]/notes", "/api/users/7/notes"), "placeholder")
+        self.assertIsNone(match.target_match("/...", "/api/users/7/notes"))
+        self.assertEqual(match.target_match("/a?b=1&a=2", "/a?a=2&b=1"), "exact")
+        self.assertEqual(match.target_match("/a/?q=x+y", "/a?q=x%20y"), "exact")
+        self.assertEqual(match.target_match("/a?token=[REDACTED]", "/a?token=abc"), "exact")
         self.assertIsNone(match.target_match("/api/users/8", "/api/users/7"))
 
     def test_values_allow_redaction_marks_only(self):
@@ -188,7 +216,8 @@ class DemoTests(Workspace):
         v = self.check()
         self.assertEqual((v["verdict"], v["blockers"]), ("PASS", 0))
         self.assertEqual(v["stats"]["report"]["requests"], v["stats"]["report"]["matched"])
-        self.assertEqual(v["stats"]["coverage"], {"endpoints": 8, "closed": 8})
+        self.assertEqual(v["stats"]["coverage"], {"endpoints": 8, "closed": 8, "tested": 7, "untested": 1, "not_on_map": 0})
+        self.assertEqual(v["warnings"], 0)
 
     def test_every_output_format_renders(self):
         demo.write(self.tmp, clean=False)
@@ -199,21 +228,121 @@ class DemoTests(Workspace):
 
     def test_strict_turns_warnings_into_blockers(self):
         demo.write(self.tmp, clean=True)
-        self.assertEqual(self.check(strict=True)["verdict"], "FAIL")
+        self.assertEqual(self.check(strict=True)["verdict"], "PASS")
+        self.write("evidence/extra.txt", RAW.replace("[REDACTED]", TOKEN))
+        engine.seal(engine.load(self.tmp))
+        self.assertEqual((self.check()["verdict"], self.check(strict=True)["verdict"]), ("PASS", "FAIL"))
+
+    def ignore(self, *entries):
+        cfg = json.loads((self.tmp / "byteproof.json").read_text())
+        cfg["ignore"] = list(entries)
+        self.write("byteproof.json", json.dumps(cfg))
+        return self.check()
 
     def test_ignore_needs_a_reason(self):
         demo.write(self.tmp, clean=True)
-        cfg = json.loads((self.tmp / "byteproof.json").read_text())
-        cfg["ignore"] = [{"rule": "BP702"}]
-        self.write("byteproof.json", json.dumps(cfg))
-        self.assertEqual(self.check()["warnings"], 1)
-        cfg["ignore"] = [{"rule": "BP702", "reason": "internal pack, never leaves the team"}]
-        self.write("byteproof.json", json.dumps(cfg))
+        self.write("evidence/extra.txt", RAW.replace("[REDACTED]", TOKEN))
+        engine.seal(engine.load(self.tmp))
+        before = self.check()["warnings"]
+        self.assertEqual(self.ignore({"rule": "BP702"})["warnings"], before)
+        self.assertEqual(self.ignore({"rule": "BP702", "reason": "x"})["warnings"], before)
+        v = self.ignore({"rule": "BP702", "reason": "internal pack, never leaves the team"})
+        self.assertEqual((v["warnings"], len(v["ignored"])), (before - 1, 1))
+
+    def test_a_blocker_is_ignored_one_case_at_a_time_and_stays_visible(self):
+        demo.write(self.tmp, clean=False)
+        before = self.check()["blockers"]
+        whole_rule = self.ignore({"rule": "BP302", "reason": "accepted by the lead after review"})
+        self.assertEqual(whole_rule["blockers"], before)
+        one = self.ignore({"rule": "BP302", "subject": "GET /api/admin/users", "reason": "accepted by the lead after review"})
+        self.assertEqual((one["blockers"], one["ignored_blockers"]), (before - 1, 1))
+        self.assertIn("silenced by an ignore entry", render.text(one))
+        self.assertEqual(self.check(strict=True)["blockers"], before + self.check()["warnings"])
+
+    def test_empty_job_is_not_checked_rather_than_passed(self):
+        (self.tmp / "evidence").mkdir()
+        self.write("byteproof.json", "{}")
+        self.write("findings.json", '{"findings": []}')
+        engine.seal(engine.load(self.tmp))
         v = self.check()
-        self.assertEqual((v["warnings"], len(v["ignored"])), (0, 1))
+        self.assertEqual(v["verdict"], "NOT CHECKED")
+        self.assertIn("NOT CHECKED", render.text(v))
+        for func in render.FORMATS.values():
+            self.assertTrue(func(v).strip())
+
+    def test_malformed_inputs_are_named_not_crashed_on(self):
+        demo.write(self.tmp, clean=True)
+        good = (self.tmp / "findings.json").read_text()
+        for bad in ("null", "42", '["F-01"]', '{"F-01": {}}', '{"findings": "x"}',
+                    '{"findings": [{"id": "F-1", "status": "confirmed", "evidence": 7, "expect": "x", "counts": "y", "retest": "z"}]}',
+                    '{"findings": [{"id": "F-1", "status": "fixed", "evidence": ["evidence/F-01/01-user-b-reads-note-of-user-a.txt"], "retest": ["a"]}]}'):
+            self.write("findings.json", bad)
+            v = self.check()
+            self.assertEqual(v["verdict"], "FAIL", bad)
+            self.assertTrue(v["input_problems"], bad)
+        self.write("findings.json", good)
+        for bad in ("[]", '{"scope": "app.example.test"}', '{"scope": {"hosts": "a"}}', '{"scope": {"window": "always"}}',
+                    '{"scope": {"window": {"start": "yesterday", "end": 5}}}', '{"ignore": "all"}'):
+            self.write("byteproof.json", bad)
+            v = self.check()
+            self.assertTrue(v["input_problems"] or v["verdict"] in ("PASS", "FAIL"), bad)
+        self.write("byteproof.json", '{"scope": {"window": {"start": "yesterday"}}}')
+        self.assertIn("scope.window.start", " ".join(self.check()["input_problems"]))
+
+    def test_damaged_capture_files_do_not_stop_the_run(self):
+        demo.write(self.tmp, clean=True)
+        for n, text in enumerate(('{"log": "x"}', '{"log": [1, 2]}', '{"log": {"entries": [1, "a"]}}', '{"log": {"entries": {"a": 1}}}',
+                                  '{"log": {"entries": [{"request": {"method": "GET", "url": "https://app.example.test/x", '
+                                  '"headers": {"a": "b"}}, "response": {"status": 200}}]}}')):
+            self.write("evidence/odd-%d.har" % n, text)
+        self.write("evidence/latin1.txt", RAW.replace("seven@", "s\u00e9ven@").encode("latin-1"))
+        engine.seal(engine.load(self.tmp))
+        v = self.check()
+        self.assertEqual(v["verdict"], "PASS")
+        self.assertIn("BP107", rules_of(v))
+        self.assertTrue(any("s\u00e9ven@" in e.resp_body for e in engine.load(self.tmp).index.exchanges))
 
 
 class LedgerTests(Workspace):
+    def test_a_recorded_head_catches_a_rebuilt_ledger(self):
+        demo.write(self.tmp, clean=True)
+        head = self.check()["evidence"]["ledger_head"]
+        ctx = engine.load(self.tmp)
+        ctx.expect_head = head[:16]
+        self.assertEqual(engine.run(ctx)["verdict"], "PASS")
+        target = self.tmp / "evidence/F-01/01-user-b-reads-note-of-user-a.txt"
+        target.write_text(target.read_text().replace('"owner_id":17', '"owner_id":99'), encoding="utf-8", newline="\n")
+        (self.tmp / evidence.LEDGER_NAME).unlink()
+        engine.seal(engine.load(self.tmp))
+        ctx = engine.load(self.tmp)
+        ctx.expect_head = head[:16]
+        self.assertIn("BP110", rules_of(engine.run(ctx), "blocker"))
+        cfg = json.loads((self.tmp / "byteproof.json").read_text())
+        cfg["ledger_head"] = head
+        self.write("byteproof.json", json.dumps(cfg))
+        self.assertIn("BP110", rules_of(self.check(), "blocker"))
+
+    def test_cutting_the_last_ledger_line_is_caught(self):
+        demo.write(self.tmp, clean=True)
+        ledger = self.tmp / evidence.LEDGER_NAME
+        lines = ledger.read_text().splitlines()
+        self.assertIn("surface.json", lines[-1])
+        ledger.write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8", newline="\n")
+        self.assertIn("BP108", rules_of(self.check(), "blocker"))
+
+    def test_a_replaced_capture_stays_visible(self):
+        demo.write(self.tmp, clean=True)
+        target = self.tmp / "evidence/coverage/04-health.txt"
+        target.write_text(target.read_text() + "\n", encoding="utf-8", newline="\n")
+        engine.seal(engine.load(self.tmp), accept_changes=True)
+        self.assertIn("BP109", rules_of(self.check(), "warning"))
+
+    def test_damaged_ledger_lines_are_reported(self):
+        demo.write(self.tmp, clean=True)
+        ledger = self.tmp / evidence.LEDGER_NAME
+        ledger.write_text('[1,2,3]\n{"seq": 1}\n' + ledger.read_text(), encoding="utf-8", newline="\n")
+        self.assertIn("BP101", rules_of(self.check(), "blocker"))
+
     def test_changed_capture_is_caught(self):
         demo.write(self.tmp, clean=True)
         path = self.tmp / "evidence/F-01/01-user-b-reads-note-of-user-a.txt"
@@ -337,6 +466,24 @@ class FindingTests(Workspace):
         self.assertEqual([r["message"] for r in v["results"] if r["rule"] == "BP213"],
                          ["rows: the record says 4, the evidence gives 3."])
 
+    def test_proof_that_is_a_refusal_is_noted(self):
+        refused = RAW.replace("200 OK", "403 Forbidden")
+        v = self.base({"id": "F-1", "status": "confirmed", "evidence": ["evidence/a.txt"], "expect": [{"status": 403}]},
+                      {"evidence/a.txt": refused})
+        self.assertIn("BP220", rules_of(v, "info"))
+        self.assertNotIn("BP204", rules_of(v))
+
+    def test_draft_named_in_the_report_blocks(self):
+        self.write("evidence/a.txt", RAW)
+        self.write("findings.json", json.dumps({"findings": [{"id": "F-9", "title": "Remote code execution", "status": "draft"}]}))
+        self.write("report.md", "# Report\n\n## F-9 Remote code execution\n\nCritical.\n")
+        self.assertIn("BP318", rules_of(self.check(), "blocker"))
+
+    def test_accepted_by_must_name_someone(self):
+        base = {"id": "F-1", "status": "accepted", "evidence": ["evidence/a.txt"]}
+        self.assertIn("BP219", rules_of(self.base(dict(base, accepted_by="me"))))
+        self.assertNotIn("BP219", rules_of(self.base(dict(base, accepted_by="Dana Reyes, service owner"))))
+
     def test_fixed_needs_a_retest(self):
         self.assertIn("BP209", rules_of(self.base({"id": "F-1", "status": "fixed", "evidence": ["evidence/a.txt"]})))
 
@@ -349,7 +496,39 @@ class FindingTests(Workspace):
         later = RAW.replace("06 Jan", "15 Jan")
         v = self.base({"id": "F-1", "status": "fixed", "evidence": ["evidence/a.txt"],
                        "retest": {"evidence": ["evidence/b.txt"]}}, {"evidence/a.txt": RAW, "evidence/b.txt": later})
+        self.assertIn("BP217", rules_of(v, "blocker"))
+
+    def test_retest_with_the_same_status_but_a_changed_answer(self):
+        later = RAW.replace("06 Jan", "15 Jan").replace('"role":"member"', '"role":"member","masked":true')
+        v = self.base({"id": "F-1", "status": "fixed", "evidence": ["evidence/a.txt"],
+                       "retest": {"evidence": ["evidence/b.txt"]}}, {"evidence/a.txt": RAW, "evidence/b.txt": later})
         self.assertIn("BP212", rules_of(v, "warning"))
+        self.assertEqual(rules_of(v, "blocker"), [])
+
+    def test_retest_of_another_endpoint(self):
+        other = RAW.replace("/api/users/7", "/api/health").replace("06 Jan", "15 Jan")
+        v = self.base({"id": "F-1", "status": "fixed", "evidence": ["evidence/a.txt"],
+                       "retest": {"evidence": ["evidence/b.txt"]}}, {"evidence/a.txt": RAW, "evidence/b.txt": other})
+        self.assertIn("BP218", rules_of(v, "blocker"))
+
+    def test_retest_expectation_that_the_original_also_meets(self):
+        later = RAW.replace("06 Jan", "15 Jan").replace('"role":"member"', '"role":"member","x":1')
+        v = self.base({"id": "F-1", "status": "fixed", "evidence": ["evidence/a.txt"],
+                       "retest": {"evidence": ["evidence/b.txt"], "expect": [{"capture": "evidence/b.txt", "status": 200}]}},
+                      {"evidence/a.txt": RAW, "evidence/b.txt": later})
+        self.assertIn("BP217", rules_of(v, "blocker"))
+
+    def test_expectation_without_a_status_does_not_excuse_a_refusal(self):
+        denied = RAW.replace("200 OK", "403 Forbidden")
+        v = self.base({"id": "F-1", "status": "confirmed", "evidence": ["evidence/a.txt"],
+                       "expect": [{"capture": "evidence/a.txt", "body_not_contains": ["zzz"]}]}, {"evidence/a.txt": denied})
+        self.assertIn("BP204", rules_of(v, "blocker"))
+
+    def test_accepted_finding_needs_evidence_and_a_name(self):
+        v = self.base({"id": "F-1", "status": "risk accepted", "severity": "Critical"})
+        self.assertEqual(rules_of(v, "blocker"), ["BP201", "BP219"])
+        v = self.base({"id": "F-1", "status": "accepted", "evidence": ["evidence/a.txt"], "accepted_by": "J. Doe, Head of Product"})
+        self.assertEqual(rules_of(v, "blocker"), [])
 
     def test_retest_dated_before_the_original(self):
         earlier = RAW.replace("06 Jan", "02 Jan").replace("200 OK", "403 Forbidden")
@@ -420,7 +599,10 @@ class ReportTests(Workspace):
         v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "",
                                        '{"id":8,"email":"eight@example.test","role":"member"}'),
                             {"evidence/a.txt": RAW, "evidence/b.txt": other})
-        self.assertEqual((rules_of(v, "blocker"), rules_of(v, "warning")), ([], ["BP306"]))
+        self.assertEqual((rules_of(v, "blocker"), rules_of(v, "warning")), (["BP305"], []))
+        v = self.run_report(self.block("HTTP/1.1 200 OK", "", '{"id":8,"email":"eight@example.test","role":"member"}'),
+                            {"evidence/a.txt": RAW, "evidence/b.txt": other})
+        self.assertEqual(v["blockers"], 0)
 
     def test_request_and_response_in_separate_blocks(self):
         body = (self.block("GET /api/users/7 HTTP/1.1", "Host: app.example.test") + "\nThe server answered:\n\n"
@@ -439,7 +621,7 @@ class ReportTests(Workspace):
 
     def test_prose_is_not_treated_as_proof(self):
         v = self.run_report("We sent GET /api/users/9 and HTTP/1.1 500 came back, see the appendix.\n")
-        self.assertEqual(rules_of(v), ["BP310"])
+        self.assertEqual(rules_of(v), ["BP310", "BP313"])
 
     def test_plain_text_report_without_fences(self):
         v = self.run_report("Finding one\n\nGET /api/users/7 HTTP/1.1\nHost: app.example.test\n\nHTTP/1.1 500 Server Error\n\n"
@@ -575,6 +757,25 @@ class ReportTests(Workspace):
 
 
 class CoverageTests(Workspace):
+    def test_a_map_smaller_than_what_the_evidence_reached(self):
+        many = "\n".join(RAW.replace("/api/users/7", "/api/thing%d/list" % n) for n in range(4))
+        self.write("evidence/b.txt", many)
+        v = self.setup_cov([{"endpoint": "GET /api/users/{id}", "disposition": "pass", "evidence": ["evidence/a.txt"]}],
+                           surface=("GET /api/users/{id}",))
+        self.assertIn("BP410", rules_of(v, "blocker"))
+
+    def test_surface_map_from_an_openapi_document(self):
+        self.write("evidence/a.txt", RAW)
+        self.write("surface.json", json.dumps({"openapi": "3.0.0", "paths": {
+            "/api/users/{id}": {"get": {}, "delete": {}, "parameters": []}, "/api/orders": {"post": {}}}}))
+        self.write("coverage.json", json.dumps({"rows": [
+            {"endpoint": "GET /api/users/{id}", "disposition": "pass", "evidence": ["evidence/a.txt"]}]}))
+        v = self.check(only=["coverage"])
+        self.assertEqual(v["stats"]["coverage"]["endpoints"], 3)
+        self.assertEqual(rules_of(v, "blocker"), ["BP401"])
+        self.write("surface.json", '{"endpoints": []}')
+        self.assertTrue(self.check(only=["coverage"])["input_problems"])
+
     def setup_cov(self, rows, surface=("GET /api/users/{id}", "DELETE /api/users/{id}")):
         self.write("evidence/a.txt", RAW)
         self.write("surface.json", json.dumps({"endpoints": list(surface)}))
@@ -658,6 +859,64 @@ class CliTests(Workspace):
         self.assertEqual(self.call("check", job, "-f", "json", "-o", str(self.tmp / "v.json"))[0], 0)
         self.assertEqual(json.loads((self.tmp / "v.json").read_text())["verdict"], "PASS")
 
+    def test_init_writes_no_made_up_scope_and_seal_needs_evidence(self):
+        job = str(self.tmp / "job")
+        self.assertEqual(self.call("init", job)[0], 0)
+        cfg = json.loads((self.tmp / "job/byteproof.json").read_text())
+        self.assertEqual(cfg["scope"]["hosts"], [])
+        self.write("job/evidence/a.txt", RAW.replace("app.example.test", "api.real-client.test"))
+        self.assertEqual(self.call("seal", job)[0], 0)
+        self.assertEqual(self.call("check", job)[0], 0)
+        empty = self.tmp / "nothing"
+        empty.mkdir()
+        self.assertEqual(self.call("seal", str(empty))[0], 2)
+        self.assertFalse((empty / evidence.LEDGER_NAME).exists())
+
+    def test_nothing_to_compare_exits_two(self):
+        job = str(self.tmp / "job")
+        self.call("init", job)
+        code, out, _ = self.call("check", job)
+        self.assertEqual(code, 2)
+        self.assertIn("NOT CHECKED", out)
+
+    def test_unreadable_reports_exit_two_without_a_trace(self):
+        self.write("evidence/a.txt", RAW)
+        for name, data in (("fake.docx", b"this is not a zip"), ("empty.docx", b""), ("report.xyz", b"GET / HTTP/1.1"),
+                           ("noise.md", bytes(range(256)) * 20)):
+            self.write(name, data)
+            code, out, err = self.call("report", str(self.tmp / name), "-e", str(self.tmp / "evidence"))
+            self.assertEqual(code, 2, name)
+            self.assertNotIn("Traceback", out + err)
+        broken = self.tmp / "broken.docx"
+        with zipfile.ZipFile(broken, "w") as z:
+            z.writestr("word/document.xml", "<w:document><w:body>")
+        self.assertEqual(self.call("report", str(broken), "-e", str(self.tmp / "evidence"))[0], 2)
+
+    def test_html_report_is_read(self):
+        self.write("evidence/a.txt", RAW)
+        page = "<html><body><h1>Report</h1><pre>GET /api/users/7 HTTP/1.1\nHost: app.example.test\n\nHTTP/1.1 %s</pre></body></html>"
+        self.write("ok.html", page % "200 OK")
+        self.write("bad.html", page % "500 Internal Server Error")
+        self.assertEqual(self.call("report", str(self.tmp / "ok.html"), "-e", str(self.tmp / "evidence"))[0], 0)
+        code, out, _ = self.call("report", str(self.tmp / "bad.html"), "-e", str(self.tmp / "evidence"))
+        self.assertEqual(code, 1)
+        self.assertIn("BP302", out)
+
+    def test_expect_head_option(self):
+        demo.write(self.tmp, clean=True)
+        head = self.check()["evidence"]["ledger_head"]
+        self.assertEqual(self.call("check", str(self.tmp), "--expect-head", head[:16])[0], 0)
+        code, out, _ = self.call("check", str(self.tmp), "--expect-head", "0" * 16)
+        self.assertEqual(code, 1)
+        self.assertIn("BP110", out)
+
+    def test_markdown_output_does_not_carry_markup_from_a_capture(self):
+        self.write("evidence/a.txt", RAW)
+        self.write("report.md", "```http\nGET /api/<img src=x onerror=alert(1)> HTTP/1.1\nHost: app.example.test\n\nHTTP/1.1 200 OK\n```\n")
+        v = self.check()
+        self.assertNotIn("<img", render.markdown(v))
+        self.assertNotIn("<img", render.html(v))
+
     def test_explain_and_rules(self):
         self.assertEqual(self.call("explain", "bp302")[0], 0)
         self.assertEqual(self.call("explain", "BP999")[0], 2)
@@ -686,6 +945,20 @@ class AgentServerTests(Workspace):
         self.assertIsNone(server.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}, state))
         self.assertEqual(self.rpc(server, state, "nope")["error"]["code"], -32601)
 
+    def test_refusal_offered_as_proof_is_not_confirmed_by_an_agent(self):
+        server, state = self.start()
+        result = self.tool(server, state, "finding_propose", {"finding": {
+            "id": "F-51", "title": "A member can list all users", "severity": "High", "status": "confirmed",
+            "evidence": ["evidence/F-02/01-member-requests-admin-user-list.txt"], "expect": [{"status": 403}]}})
+        data = result["structuredContent"]
+        self.assertEqual((data["accepted"], data["saved_status"]), (False, "draft"))
+
+    def test_note_cannot_take_the_name_of_the_ledger(self):
+        server, state = self.start()
+        for name in (evidence.LEDGER_NAME, "Thumbs.db", "CON.txt", "a.", "nul"):
+            self.assertTrue(self.tool(server, state, "evidence_assert", {"name": name, "content": "note"}).get("isError"), name)
+        self.assertEqual(self.tool(server, state, "verdict")["structuredContent"]["verdict"], "PASS")
+
     def test_unsupported_claim_is_saved_as_a_draft(self):
         server, state = self.start()
         result = self.tool(server, state, "finding_propose", {"finding": {
@@ -700,8 +973,65 @@ class AgentServerTests(Workspace):
         server, state = self.start()
         result = self.tool(server, state, "finding_propose", {"finding": {
             "id": "F-51", "title": "Member reads a note", "status": "confirmed",
-            "evidence": ["evidence/F-01/01-user-b-reads-note-of-user-a.txt"]}})
+            "evidence": ["evidence/F-01/01-user-b-reads-note-of-user-a.txt"],
+            "expect": [{"capture": "evidence/F-01/01-user-b-reads-note-of-user-a.txt", "status": 200,
+                        "body_contains": ['"owner_id":17']}]}})
         self.assertTrue(result["structuredContent"]["accepted"])
+
+    def test_claim_without_a_stated_expectation_stays_a_draft(self):
+        server, state = self.start()
+        result = self.tool(server, state, "finding_propose", {"finding": {
+            "id": "F-51", "status": "confirmed", "evidence": ["evidence/F-01/01-user-b-reads-note-of-user-a.txt"]}})
+        self.assertEqual(result["structuredContent"]["saved_status"], "draft")
+
+    def test_typed_in_note_beside_a_real_capture_proves_nothing(self):
+        server, state = self.start()
+        fake = RAW.replace("/api/users/7", "/api/admin/keys")
+        stored = self.tool(server, state, "evidence_assert", {"name": "claim.txt", "content": fake})["structuredContent"]["stored"]
+        real = "evidence/coverage/04-health.txt"
+        result = self.tool(server, state, "finding_propose", {"finding": {
+            "id": "F-60", "status": "confirmed", "evidence": [stored, real],
+            "expect": [{"capture": stored, "status": 200}]}})["structuredContent"]
+        self.assertEqual((result["accepted"], result["saved_status"]), (False, "draft"))
+        cov = self.tool(server, state, "coverage_record", {"endpoint": "GET /api/admin/keys", "disposition": "pass",
+                                                           "evidence": [stored]})["structuredContent"]
+        self.assertFalse(cov["recorded"])
+        text = "```\nGET /api/admin/keys HTTP/1.1\n\nHTTP/1.1 200 OK\n```\n"
+        rep = self.tool(server, state, "report_check", {"text": text})["structuredContent"]
+        self.assertEqual(rep["verdict"], "FAIL")
+        self.assertTrue(self.tool(server, state, "evidence_quote", {"capture": stored})["isError"])
+        self.assertEqual(self.tool(server, state, "verdict")["structuredContent"]["verdict"], "PASS")
+
+    def test_agent_cannot_accept_withdraw_or_overwrite(self):
+        server, state = self.start()
+        for status in ("accepted", "risk accepted", "withdrawn", "false positive"):
+            self.assertTrue(self.tool(server, state, "finding_propose", {"finding": {"id": "F-70", "status": status}})["isError"])
+        self.assertTrue(self.tool(server, state, "finding_propose", {"finding": {"id": "F-01", "status": "draft"}})["isError"])
+        saved = json.loads((self.tmp / "findings.json").read_text())["findings"]
+        self.assertEqual([f["status"] for f in saved if f["id"] == "F-01"], ["confirmed"])
+
+    def test_wrong_types_are_refused_and_do_not_break_the_server(self):
+        server, state = self.start()
+        bad = [{"id": "F-80", "status": 5}, {"id": "F-80", "status": "confirmed", "evidence": 7},
+               {"id": "F-80", "status": "confirmed", "expect": "x"}, {"id": "F-80", "counts": "y"},
+               {"id": "F-80", "retest": "z"}, {"id": ["F-80"]}, "F-80", None]
+        for finding in bad:
+            self.assertTrue(self.tool(server, state, "finding_propose", {"finding": finding})["isError"], finding)
+        for name, args in (("report_check", {"text": 5}), ("report_check", {"path": "report.md::$DATA"}),
+                           ("evidence_list", {"limit": "x"}), ("evidence_quote", {"capture": None}),
+                           ("evidence_assert", {"name": 5, "content": "x"}), ("evidence_assert", {"name": "a.txt", "content": None}),
+                           ("evidence_assert", {"name": "CON", "content": "x"}), ("evidence_assert", {"name": "aux.txt", "content": "x"}),
+                           ("evidence_assert", {"name": "x.", "content": "x"}),
+                           ("coverage_record", {"endpoint": 5, "disposition": "pass"}),
+                           ("coverage_record", {"endpoint": "GET /x", "disposition": None})):
+            self.assertTrue(self.tool(server, state, name, args)["isError"], (name, args))
+        self.assertEqual(self.tool(server, state, "verdict")["structuredContent"]["verdict"], "PASS")
+
+    def test_not_applicable_from_an_agent_waits_for_a_person(self):
+        server, state = self.start()
+        out = self.tool(server, state, "coverage_record", {"endpoint": "GET /api/extra", "disposition": "not_applicable",
+                                                           "reason": "x"})["structuredContent"]
+        self.assertEqual((out["row"]["disposition"], out["row"]["proposed"]), ("pending", "not_applicable"))
 
     def test_typed_in_note_cannot_confirm_a_finding(self):
         server, state = self.start()
@@ -713,8 +1043,9 @@ class AgentServerTests(Workspace):
     def test_agent_cannot_record_a_waiver_or_unsupported_coverage(self):
         server, state = self.start()
         self.assertTrue(self.tool(server, state, "coverage_record", {"endpoint": "GET /api/x", "disposition": "waived"})["isError"])
-        result = self.tool(server, state, "coverage_record", {"endpoint": "DELETE /api/notes/{id}", "disposition": "pass"})
+        result = self.tool(server, state, "coverage_record", {"endpoint": "PUT /api/notes/{id}", "disposition": "pass"})
         self.assertFalse(result["structuredContent"]["recorded"])
+        self.assertTrue(self.tool(server, state, "coverage_record", {"endpoint": "DELETE /api/notes/{id}", "disposition": "pass"})["isError"])
 
     def test_report_text_is_checked(self):
         server, state = self.start()

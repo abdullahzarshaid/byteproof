@@ -9,9 +9,16 @@ from . import cvss, evidence, http, match
 from .rules import Result, BLOCK
 
 STATUSES = {"draft", "confirmed", "fixed", "not_fixed", "accepted", "withdrawn"}
-_STATUS_ALIASES = {"risk_accepted": "accepted", "open": "confirmed", "closed_fixed": "fixed",
-                   "notfixed": "not_fixed", "false_positive": "withdrawn"}
-NEEDS_EVIDENCE = {"confirmed", "fixed", "not_fixed"}
+_STATUS_ALIASES = {
+    "risk_accepted": "accepted", "accepted_risk": "accepted",
+    "open": "confirmed", "verified": "confirmed", "valid": "confirmed", "true_positive": "confirmed", "reported": "confirmed",
+    "closed_fixed": "fixed", "resolved": "fixed", "remediated": "fixed", "closed": "fixed",
+    "notfixed": "not_fixed", "unresolved": "not_fixed", "still_present": "not_fixed", "not_remediated": "not_fixed",
+    "false_positive": "withdrawn", "invalid": "withdrawn", "rejected": "withdrawn", "duplicate": "withdrawn",
+}
+NEEDS_EVIDENCE = {"confirmed", "fixed", "not_fixed", "accepted"}
+_VOLATILE = {"date", "set-cookie", "etag", "age", "expires", "last-modified", "x-request-id", "x-correlation-id",
+             "x-trace-id", "traceparent", "cf-ray", "x-amzn-requestid", "x-amzn-trace-id", "report-to", "nel", "server-timing"}
 LOGIN_HINT = re.compile(r"(?i)login|log-in|signin|sign-in|sso|oauth|authorize|session/new")
 PASSWORD_FIELD = re.compile(r"(?i)type\s*=\s*[\"']?password")
 
@@ -44,10 +51,23 @@ def check_integrity(ctx):
     out = []
     if not ctx.ledger_exists:
         out.append(Result("BP105", "ledger", "Run 'byteproof seal' once the evidence is collected."))
-        return out
+        return out + _unread(ctx)
     for problem in ctx.ledger_problems:
         out.append(Result("BP101", "ledger", problem, where=ctx.ledger_name))
     state = evidence.latest_entries(ctx.ledger_entries)
+    head = evidence.ledger_head(ctx.ledger_raw)
+    if ctx.expect_head and not (len(ctx.expect_head) >= 12 and head.startswith(ctx.expect_head)):
+        out.append(Result("BP110", "ledger", "Head is %s...; the recorded head is %s%s." % (
+            head[:16], ctx.expect_head[:16], "..." if len(ctx.expect_head) > 16 else ""), where=ctx.ledger_name))
+    for key in sorted(ctx.tracked):
+        if key not in state:
+            out.append(Result("BP108", key, "A ledger exists and this file is not in it.", where=key))
+    replaced = sorted({e["path"] for e in ctx.ledger_entries if e.get("replaces")})
+    if replaced:
+        out.append(Result("BP109", "ledger", "%d file(s): %s%s" % (
+            len(replaced), ", ".join(replaced[:4]), " and more" if len(replaced) > 4 else ""), where=ctx.ledger_name))
+    for name, why in ctx.index.skipped[:10]:
+        out.append(Result("BP107", name, "Left out: %s." % why, where=name))
     for key, entry in sorted(state.items()):
         if key in ctx.tracked:
             current = ctx.tracked[key]
@@ -61,7 +81,16 @@ def check_integrity(ctx):
     unsealed = [k for k in ctx.index.files if k not in state]
     if unsealed:
         out.append(Result("BP106", "evidence", "%d file(s) not sealed, for example %s" % (len(unsealed), unsealed[0])))
-    return out
+    return out + _unread(ctx)
+
+
+def _unread(ctx):
+    unread = sorted(k for k, info in ctx.index.files.items()
+                    if not info.get("exchanges") and not info.get("paired_with") and not info.get("note"))
+    if not unread:
+        return []
+    return [Result("BP107", "evidence", "%d file(s): %s%s" % (
+        len(unread), ", ".join(unread[:4]), " and more" if len(unread) > 4 else ""))]
 
 
 # ------------------------------------------------------------------- findings
@@ -76,7 +105,11 @@ def _expectation_met(ctx, exp, where_label):
             "status", "body_contains", "body_not_contains", "header", "request_header")):
         return False, ("the expectation names no condition on the response (status, body_contains, "
                        "body_not_contains, header), so it would accept any answer, a refusal included")
-    pool = ctx.index.effective(key)
+    return _pool_meets(exp, ctx.index.effective(key), key)
+
+
+def _pool_meets(exp, pool, key="the capture"):
+    """Return (ok, message): does any exchange in the pool meet every condition?"""
     method = str(exp.get("method", "")).upper()
     target = exp.get("target") or exp.get("path")
     if method:
@@ -85,18 +118,23 @@ def _expectation_met(ctx, exp, where_label):
         pool = [e for e in pool if match.target_match(str(target), e.target)]
     if not pool:
         return False, "no request in %s matches %s %s" % (key, method or "any method", target or "any target")
-    wanted = [int(s) for s in as_list(exp.get("status"))]
+    wanted = [int(s) for s in as_list(exp.get("status")) if str(s).strip().isdigit()]
+    if len(wanted) != len(as_list(exp.get("status"))):
+        return False, "status must be a number or a list of numbers"
+    for name in ("header", "request_header"):
+        if exp.get(name) is not None and not isinstance(exp.get(name), dict):
+            return False, "%s must be an object of header names and text" % name
     reasons = []
     for ex in pool:
         why = []
         if wanted and ex.status not in wanted:
             why.append("status is %s, expected %s" % (ex.status, " or ".join(map(str, wanted))))
-        body = match.squash(ex.resp_body)
+        body = match.squash_w(ex.resp_body)
         for text in as_list(exp.get("body_contains")):
-            if match.squash(str(text)) not in body:
+            if match.fragment_in(str(text), body) is not True:
                 why.append("response body does not contain %r" % str(text)[:60])
         for text in as_list(exp.get("body_not_contains")):
-            if match.squash(str(text)) in body:
+            if match.squash(str(text)) in match.squash(ex.resp_body):
                 why.append("response body contains %r" % str(text)[:60])
         for name, text in (exp.get("header") or {}).items():
             value = ex.header(name)
@@ -170,6 +208,8 @@ def _count(ctx, spec):
 
 def check_findings(ctx):
     out = []
+    counted = ctx.stats.setdefault("findings", {"records": len(ctx.findings), "with_evidence": 0, "with_expect": 0})
+    counted.update(records=len(ctx.findings), with_evidence=0, with_expect=0)
     state = evidence.latest_entries(ctx.ledger_entries)
     sole_proof = {}
     seen_ids = set()
@@ -187,6 +227,8 @@ def check_findings(ctx):
             continue
         if status not in NEEDS_EVIDENCE:
             continue
+        if status == "accepted" and not any(_names_someone(f.get(k)) for k in ("accepted_by", "closure_authority", "authority")):
+            out.append(Result("BP219", fid, "Status is accepted and accepted_by does not name a person."))
 
         refs = as_list(f.get("evidence"))
         keys = []
@@ -205,9 +247,10 @@ def check_findings(ctx):
             for key in keys:
                 if key not in state:
                     out.append(Result("BP104", fid, "%s is not in the ledger." % key, where=key))
-            origins = {state[k].get("origin", "imported") for k in keys if k in state}
-            if origins == {"asserted"}:
-                out.append(Result("BP214", fid, "Every capture behind this finding was typed in, not imported from a capture file."))
+        notes = [k for k in keys if k in ctx.index.notes]
+        if notes and len(notes) == len(keys):
+            out.append(Result("BP214", fid, "Every file behind this finding was typed in, not imported from a capture file."))
+            continue
 
         exchanges = [e for k in keys for e in ctx.index.effective(k)]
         answered = [e for e in exchanges if e.status is not None]
@@ -216,10 +259,16 @@ def check_findings(ctx):
             sole_proof.setdefault(next(iter(hashes)), []).append(fid)
 
         expectations = as_list(f.get("expect"))
+        counted["with_evidence"] += 1
+        counted["with_expect"] += 1 if expectations else 0
+        if expectations and answered and all(is_refusal(e) for e in answered) and status != "fixed":
+            out.append(Result("BP220", fid, "Responses seen: %s." % ", ".join(sorted({str(e.status) for e in answered})),
+                              where=keys[0]))
         if not any(e.complete for e in exchanges):
             out.append(Result("BP203", fid, "No file in the evidence list holds a request together with its response.",
                               where=keys[0]))
-        elif not expectations:
+        elif not any(x.get("status") not in (None, "", []) for x in expectations if isinstance(x, dict)):
+            # Only an expectation that names the status can say "the refusal is the proof".
             if all(is_refusal(e) for e in answered):
                 out.append(Result("BP204", fid, "Responses seen: %s. Nothing here shows the behaviour the finding describes." % (
                     ", ".join(sorted({str(e.status) for e in answered}))), where=keys[0]))
@@ -291,14 +340,54 @@ def _check_retest(ctx, f, fid, status, keys, exchanges, state):
         ok, why = _expectation_met(ctx, exp, fid)
         if not ok:
             out.append(Result("BP208", fid, "retest: " + why, where=str(exp.get("capture", ""))))
-    if status == "fixed" and not retest.get("expect"):
-        before = {(e.method, e.path, e.status) for e in exchanges if e.status is not None and 200 <= e.status < 300}
+    asked = {_ekey(e) for e in exchanges if e.method}
+    again = {_ekey(e) for e in rex if e.method}
+    if asked and again and not asked & again:
+        m, p = sorted(asked)[0]
+        out.append(Result("BP218", fid, "The original evidence holds %s %s; the retest holds %s." % (
+            m, p, ", ".join("%s %s" % k for k in sorted(again)[:3])), where=rkeys[0]))
+        return out
+    if status != "fixed":
+        return out
+    for exp in as_list(f.get("expect")):
+        # What the finding states about the original capture must no longer hold in the retest.
+        named = {k: v for k, v in exp.items() if k != "capture"} if isinstance(exp, dict) else {}
+        if any(named.get(k) not in (None, "", [], {}) for k in ("status", "body_contains", "header")) and \
+                _pool_meets(named, [e for e in rex if e.status is not None])[0]:
+            out.append(Result("BP217", fid, "The retest capture still meets what the finding states about the original.",
+                              where=rkeys[0]))
+            return out
+    for exp in as_list(retest.get("expect")):
+        if isinstance(exp, dict) and _pool_meets(exp, [e for e in exchanges if e.status is not None])[0]:
+            out.append(Result("BP217", fid, "The retest expectation is met by the original capture as well, "
+                                            "so it does not describe a change.", where=str(exp.get("capture", ""))))
+            return out
+    old = {_behaviour(e): e for e in exchanges if e.status is not None}
+    for e in rex:
+        if e.status is not None and _behaviour(e) in old:
+            out.append(Result("BP217", fid, "%s %s: status %s, the same headers and the same body before and in the retest." % (
+                e.method, e.path, e.status), where=e.label()))
+            return out
+    if not retest.get("expect"):
+        before = {(e.method, e.path, e.status) for e in exchanges if e.status is not None and not is_refusal(e)}
         after = {(e.method, e.path, e.status) for e in rex if e.status is not None}
         same = sorted(before & after)
         if same:
             m, p, s = same[0]
             out.append(Result("BP212", fid, "%s %s returned %s before and returns %s in the retest." % (m, p, s, s)))
     return out
+
+
+def _ekey(ex):
+    """Method and path with identifier segments blanked, to say two captures hit one endpoint."""
+    parts = ["{}" if _ID_SEGMENT.match(seg) else seg for seg in ex.path.split("/")]
+    return ex.method, "/".join(parts).rstrip("/") or "/"
+
+
+def _behaviour(ex):
+    headers = tuple(sorted((k.lower(), " ".join(v.split()).lower()) for k, v in ex.resp_headers
+                           if k.lower() not in _VOLATILE and k.lower() != "content-length"))
+    return _ekey(ex), ex.status, headers, match.squash(ex.resp_body)
 
 
 # --------------------------------------------------------------------- report
@@ -308,11 +397,42 @@ def _where(block, ex, line=0):
     return block.where
 
 
-def _proofs(document, finding_ids=()):
+_PROOFISH = re.compile(
+    r"(?im)^\W{0,8}(?:\d+\W+)?(?:%s)\s+\S|\bHTTP/\d|^\s*[1-5]\d\d\s+[A-Z][a-z]|\brequests\.(?:get|post|put|patch|delete|head|request)\("
+    r"|\bInvoke-(?:WebRequest|RestMethod)\b|\bhttp(?:ie)?\s+(?:-\S+\s+)*(?:GET|POST|PUT|PATCH|DELETE)\b|\bfetch\(\s*[\"']"
+    r"|\bXMLHttpRequest\b|\bwget\s+\S|\baxios\.(?:get|post|put|patch|delete)\(|\bhttpx?\.(?:get|post|put|patch|delete)\("
+    % http.MORE_METHODS)
+_RESPONSE_HEADERS = {
+    "server", "set-cookie", "location", "www-authenticate", "x-powered-by", "access-control-allow-origin",
+    "access-control-allow-credentials", "access-control-allow-methods", "access-control-allow-headers",
+    "content-security-policy", "strict-transport-security", "x-frame-options", "x-content-type-options",
+    "cache-control", "content-type", "x-aspnet-version", "x-aspnetmvc-version", "via", "x-debug-token",
+    "referrer-policy", "permissions-policy", "x-xss-protection", "content-disposition", "allow",
+}
+# Request headers that say who is asking or steer an access decision. Changing one changes the claim.
+_IDENTITY = {"authorization", "proxy-authorization", "cookie", "origin"}
+_REASONS = (r"OK|Created|Accepted|No Content|Moved Permanently|Found|See Other|Not Modified|Temporary Redirect|"
+            r"Permanent Redirect|Bad Request|Unauthorized|Forbidden|Not Found|Method Not Allowed|Not Acceptable|"
+            r"Conflict|Gone|Unprocessable(?: Entity| Content)?|Too Many Requests|Internal Server Error|"
+            r"Not Implemented|Bad Gateway|Service Unavailable|Gateway Time-?out")
+_STATED_STATUS = re.compile(
+    r"\bHTTP/\d(?:\.\d)?\s+([1-5]\d\d)\b|\b([1-5]\d\d)\s+(?:%s)\b"
+    r"|\b(?:status(?: code)?|code|returned|returns|responded with|responds with|answered|answers with|response of|replied with)"
+    r"\s+(?:a\s+|an\s+|with\s+|of\s+|was\s+|is\s+|code\s+|HTTP\s+)*([1-5]\d\d)\b" % _REASONS, re.I)
+_INLINE_REQUEST = re.compile(r"(?<![\w/.-])(%s)\s+(/[^\s|`'\"<>),;]*)" % http.METHODS)
+
+
+def _is_identity(name):
+    low = name.lower()
+    return low in _IDENTITY or low.startswith("x-")
+
+
+def _proofs(document, finding_ids=(), unread=None):
     """Return [(block, exchange, finding id)] for every request or response printed as proof.
 
     The finding id is the last one named in the prose before the block, or
-    None. It tells which finding a piece of proof is meant to support.
+    None. It tells which finding a piece of proof is meant to support. Code
+    blocks that gave no exchange are appended to unread, when it is a list.
     """
     rx = None
     if finding_ids:
@@ -326,7 +446,10 @@ def _proofs(document, finding_ids=()):
                 if named:
                     current = named[-1]
             continue
-        for ex in http.parse_text(block.text, loose=True):
+        parsed = http.parse_text(block.text, loose=True)
+        if not parsed and unread is not None:
+            unread.append((block, current))
+        for ex in parsed:
             found.append((block, ex, current))
     merged, i = [], 0
     while i < len(found):
@@ -343,11 +466,18 @@ def _proofs(document, finding_ids=()):
     return merged
 
 
-def _differences(written, captured, check_body, all_bodies, wrapped=False):
+def _reads_as_data(line):
+    """Text printed outside a code block is compared only where it reads as data, not as a sentence."""
+    line = line.strip()
+    return bool(line) and (line[0] in "{[<\"'" or line[-1] in "{}[],;>" or '":' in line or "=" in line and " " not in line)
+
+
+def _differences(written, captured, check_body, all_bodies, wrapped=False, complete=False):
     """List what a printed exchange states that a captured one does not show.
 
     Each item is (rule, message, line), where line is the line of the printed
     text inside its block, or 0 when it is the request line itself.
+    check_body is True, False or "data" (only lines that read as data).
     """
     diffs = []
     for response, pairs in ((False, written.req_headers), (True, written.resp_headers)):
@@ -358,34 +488,60 @@ def _differences(written, captured, check_body, all_bodies, wrapped=False):
                     if k.lower() == name.lower()]
             if not have and not response and name.lower() == "host" and captured.host:
                 have = [captured.host]
+            rule = "BP303" if response else ("BP315" if _is_identity(name) or name.lower() == "host" else "BP304")
+            side = "response" if response else "request"
             if not have:
-                diffs.append(("BP303" if response else "BP304", "%s header %s is not in the capture" % (
-                    "response" if response else "request", name), 0))
-            elif not any(match.value_matches(value, v, wrapped=wrapped) for v in have):
-                diffs.append(("BP303" if response else "BP304", "%s header %s is %r in the capture, %r in the report" % (
-                    "response" if response else "request", name, have[0][:70], value[:70]), 0))
+                diffs.append((rule, "%s header %s is not in the capture" % (side, name), 0))
+            elif not any(match.value_matches(value, v, wrapped=wrapped, name=name) or (
+                    name.lower() == "host" and http.clean_host(value) == http.clean_host(v)) for v in have):
+                diffs.append((rule, "%s header %s is %r in the capture, %r in the report" % (
+                    side, name, match.mask_secrets("%s: %s" % (name, have[0]))[len(name) + 2:][:70],
+                    match.mask_secrets("%s: %s" % (name, value))[len(name) + 2:][:70]), 0))
     if check_body:
         for label, text, start, hay in (("request", written.req_body, written.req_body_line, captured.req_body),
                                         ("response", written.resp_body, written.resp_body_line, captured.resp_body)):
-            squashed = match.squash(hay)
             if wrapped:
                 # A header that wrapped on the page continues on a line that reads as body text.
-                squashed += match.squash("\n".join("%s: %s" % h for h in captured.req_headers + captured.resp_headers))
-            for offset, frag in match.body_fragments(text):
-                if match.fragment_in(frag, squashed):
+                hay = hay + "\n" + "\n".join("%s: %s" % h for h in captured.req_headers + captured.resp_headers)
+            squashed = match.squash_w(hay)
+            frags = [(o, f) for o, f in match.body_fragments(text) if check_body is True or _reads_as_data(f)]
+            for n, (offset, frag) in enumerate(frags):
+                hit = match.fragment_in(frag, squashed)
+                if hit is True:
                     continue
-                rule = "BP306" if match.fragment_in(frag, all_bodies()) else "BP305"
-                diffs.append((rule, "%s body line %r" % (label, frag[:80]), start + offset if start else 0))
+                if hit == "cut":
+                    # A long value broken over two printed lines continues on the next line.
+                    joined = [frag + frags[n + 1][1]] if n + 1 < len(frags) else []
+                    joined += [frags[n - 1][1] + frag] if n else []
+                    if wrapped or any(match.fragment_in(j, squashed) is True for j in joined):
+                        continue
+                    diffs.append(("BP305", "%s body line %r stops in the middle of a longer value in the capture" % (
+                        label, frag[:80]), start + offset if start else 0))
+                    continue
+                elsewhere = match.fragment_in(frag, all_bodies()) is True
+                if elsewhere and complete:
+                    diffs.append(("BP305", "%s body line %r is not in this exchange; it is in another capture" % (
+                        label, frag[:80]), start + offset if start else 0))
+                else:
+                    diffs.append(("BP306" if elsewhere else "BP305", "%s body line %r" % (label, frag[:80]),
+                                  start + offset if start else 0))
     return diffs
 
 
+_HARD = ("BP303", "BP305", "BP315")
+
+
 def check_report(ctx):
-    out, stats = [], {"requests": 0, "matched": 0, "responses_only": 0, "skipped": 0}
+    out = []
+    stats = {"requests": 0, "matched": 0, "request_only": 0, "placeholder": 0, "responses_only": 0,
+             "skipped": 0, "unread_blocks": 0, "loose_blocks": 0, "stated_in_text": 0}
     doc = ctx.document
     register = {str(f.get("id")): f for f in (ctx.findings or []) if f.get("id")}
-    proofs = _proofs(doc, list(register))
+    unread = []
+    proofs = _proofs(doc, list(register), unread)
     cache = {}
     wrapped = doc.format == "pdf"
+    position = {id(b): n for n, b in enumerate(doc.blocks)}
 
     def own_exchanges(fid):
         """The exchanges in the captures listed for one finding, or None when it lists none."""
@@ -398,19 +554,26 @@ def check_report(ctx):
 
     def all_bodies():
         if "v" not in cache:
-            cache["v"] = match.squash("\n".join(e.req_body + "\n" + e.resp_body for e in ctx.index.exchanges))
+            cache["v"] = match.squash_w("\n".join(e.req_body + "\n" + e.resp_body for e in ctx.index.exchanges))
         return cache["v"]
+
+    def pool_for(method, target, host="", loose=False):
+        kinds = {}
+        for e in ctx.index.exchanges:
+            if e.method != method or (host and e.host and e.host != host):
+                continue
+            kind = match.target_match(target, e.target, wrapped=loose)
+            if kind:
+                kinds[id(e)] = kind
+        return [e for e in ctx.index.exchanges if id(e) in kinds], kinds
 
     for block, written, fid in proofs:
         where = "%s, %s" % (ctx.report_name, _where(block, written))
-        check_body = block.kind == "code"
+        check_body = True if block.kind == "code" else "data"
         if written.method:
             stats["requests"] += 1
             subject = "%s %s" % (written.method, written.target)
-            pool = [e for e in ctx.index.exchanges if e.method == written.method
-                    and match.target_match(written.target, e.target, wrapped=wrapped and not written.version)]
-            if written.host:
-                pool = [e for e in pool if not e.host or e.host == written.host]
+            pool, kinds = pool_for(written.method, written.target, written.host, wrapped and not written.version)
             if not pool:
                 near = sorted({"%s %s" % (e.method, e.target) for e in ctx.index.exchanges
                                if e.path == written.path and e.method})[:2]
@@ -427,6 +590,8 @@ def check_report(ctx):
                     other = next(e for e in pool if wanted(e))
                     out.append(Result("BP311", subject, "Printed under %s; the matching capture is %s, which %s does not list." % (
                         fid, other.label(), fid), where=where))
+            answers = sorted({e.status for e in pool if e.status is not None})
+            before = pool
             if written.status is not None:
                 same = [e for e in pool if e.status == written.status]
                 if not same:
@@ -439,11 +604,34 @@ def check_report(ctx):
                             written.status, "; ".join("%d in %s" % s for s in seen[:3])), where=where))
                     continue
                 pool = same
-            scored = sorted(((_differences(written, e, check_body, all_bodies, wrapped), e) for e in pool),
-                            key=lambda pair: (sum(1 for d in pair[0] if d[0] in ("BP303", "BP305")), len(pair[0])))
+            complete = written.status is not None
+            scored = sorted(((_differences(written, e, check_body, all_bodies, wrapped, complete), e) for e in pool),
+                            key=lambda pair: (sum(1 for d in pair[0] if d[0] in _HARD), len(pair[0])))
             diffs, best = scored[0]
-            if not any(d[0] in ("BP303", "BP305") for d in diffs):
-                stats["matched"] += 1
+            shown = [v for k, v in written.req_headers if k.lower() in ("authorization", "cookie", "x-api-key")
+                     and not match.MARK_BODY.search(v)]
+            who = lambda e: tuple(sorted((k.lower(), v) for k, v in e.req_headers
+                                         if k.lower() in ("authorization", "cookie", "x-api-key")))
+            others = {who(e) for e in before if e.status is not None and e.status != written.status}
+            if written.status is not None and not shown and others - {who(e) for e in pool}:
+                out.append(Result("BP316", subject, "The evidence holds this request answered %s. The report prints %d "
+                                  "and does not show which account sent it." % (
+                                      " and ".join(map(str, answers)), written.status), where=where))
+            if not any(d[0] in _HARD for d in diffs):
+                if kinds.get(id(best)) == "placeholder":
+                    stats["placeholder"] += 1
+                elif written.status is None and not written.resp_body.strip() and not written.resp_headers:
+                    stats["request_only"] += 1
+                    nxt = doc.blocks[position[id(block)] + 1:position[id(block)] + 2]
+                    said = _STATED_STATUS.search(nxt[0].text[:400]) if nxt and not nxt[0].kind.startswith("code") else None
+                    if said:
+                        code = int(next(g for g in said.groups() if g))
+                        if answers and code not in answers:
+                            stats["stated_in_text"] += 1
+                            out.append(Result("BP313", subject, "The text after the request says %d. The evidence shows %s." % (
+                                code, ", ".join(map(str, answers))), where="%s, %s" % (ctx.report_name, nxt[0].where)))
+                else:
+                    stats["matched"] += 1
             for rule, message, line in diffs:
                 out.append(Result(rule, subject, "%s (compared with %s)" % (message, best.label()),
                                   where="%s, %s" % (ctx.report_name, _where(block, written, line))))
@@ -458,14 +646,79 @@ def check_report(ctx):
                 out.append(Result("BP302", subject, "No capture holds a response with status %d." % written.status, where=where))
                 continue
             scored = sorted(((_differences(written, e, check_body, all_bodies, wrapped), e) for e in pool),
-                            key=lambda pair: (sum(1 for d in pair[0] if d[0] in ("BP303", "BP305")), len(pair[0])))
+                            key=lambda pair: (sum(1 for d in pair[0] if d[0] in _HARD), len(pair[0])))
             diffs, best = scored[0]
             for rule, message, line in diffs:
                 out.append(Result(rule, subject, "%s (closest capture %s)" % (message, best.label()),
                                   where="%s, %s" % (ctx.report_name, _where(block, written, line))))
 
-    if not proofs:
-        out.append(Result("BP310", ctx.report_name, "No request, response or curl command was found in a code block."))
+    # Blocks that gave no exchange: say so when they read like proof, compare loose headers and data.
+    for block, _fid in unread:
+        where = "%s, %s" % (ctx.report_name, block.where)
+        lines = [l.strip() for l in block.text.splitlines() if l.strip()]
+        if not lines:
+            continue
+        if _PROOFISH.search(block.text):
+            stats["unread_blocks"] += 1
+            out.append(Result("BP314", lines[0][:70], "Nothing in this block was compared with the evidence.", where=where))
+            continue
+        heads = [http.HEADER_LINE.match(l) for l in lines]
+        if all(heads) and any(h.group(1).lower() in _RESPONSE_HEADERS for h in heads):
+            stats["loose_blocks"] += 1
+            for h in heads:
+                name, value = h.group(1), h.group(2).strip()
+                have = [v for e in ctx.index.exchanges for k, v in e.resp_headers + e.req_headers if k.lower() == name.lower()]
+                if not any(match.value_matches(value, v, name=name) for v in have):
+                    out.append(Result("BP317", "%s: %s" % (name, value[:50]), "No capture holds this header with this value%s." % (
+                        "" if not have else "; the evidence has %r" % have[0][:60]), where=where))
+        elif lines[0][0] in "{[" and block.kind == "code":
+            frags = [f for _o, f in match.body_fragments(block.text)]
+            missing = [f for f in frags if match.fragment_in(f, all_bodies()) is not True]
+            if frags:
+                stats["loose_blocks"] += 1
+            if frags and len(missing) * 2 > len(frags):
+                out.append(Result("BP317", lines[0][:60], "%d of %d line(s) of this block are in no capture, for example %r." % (
+                    len(missing), len(frags), missing[0][:60]), where=where))
+
+    # A request and a status named together in running text or a table row.
+    seen_inline = set()
+    for block in doc.blocks:
+        if block.kind.startswith("code"):
+            continue
+        base = int(block.where.split()[1]) if block.where.startswith("line ") else None
+        for n, line in enumerate(block.text.splitlines()):
+            if "/" not in line:
+                continue
+            stated = {int(g) for m in _STATED_STATUS.finditer(line) for g in m.groups() if g}
+            if not stated:
+                continue
+            for m in _INLINE_REQUEST.finditer(line):
+                method, target = m.group(1), m.group(2).rstrip(".")
+                if (method, target, tuple(sorted(stated))) in seen_inline or len(target) < 2:
+                    continue
+                seen_inline.add((method, target, tuple(sorted(stated))))
+                pool, _kinds = pool_for(method, target)
+                answers = sorted({e.status for e in pool if e.status is not None})
+                if stated & set(answers):
+                    continue
+                stats["stated_in_text"] += 1
+                where = "%s, %s" % (ctx.report_name, "line %d" % (base + n) if base is not None else block.where)
+                if re.match(r"\s+HTTP/\d", line[m.end():]) and re.search(r"HTTP/\d(?:\.\d)?\s+[1-5]\d\d\b", line):
+                    # Written as a request line and a status line: that is proof, wherever it is printed.
+                    if not pool:
+                        out.append(Result("BP301", "%s %s" % (method, target), "No capture holds this request.", where=where))
+                    else:
+                        out.append(Result("BP302", "%s %s" % (method, target), "The report prints %s. The evidence shows %s." % (
+                            ", ".join(map(str, sorted(stated))), ", ".join(map(str, answers)) or "no response"), where=where))
+                    continue
+                out.append(Result("BP313", "%s %s" % (method, target), (
+                    "The text says %s. No capture holds this request." % ", ".join(map(str, sorted(stated))) if not pool else
+                    "The text says %s. The evidence shows %s." % (", ".join(map(str, sorted(stated))),
+                                                                  ", ".join(map(str, answers)) or "no response")), where=where))
+
+    compared = stats["requests"] + stats["responses_only"] + stats["loose_blocks"]
+    if not compared:
+        out.append(Result("BP310", ctx.report_name, "No request, response or curl command could be read from the report."))
 
     text = doc.text
     if ctx.findings is not None:
@@ -477,6 +730,9 @@ def check_report(ctx):
                 out.append(Result("BP308", token, "Named in the report, absent from the register.", where=ctx.report_name))
         for f in ctx.findings:
             fid = str(f.get("id") or "")
+            if fid and status_of(f) == "draft" and re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(fid), text):
+                out.append(Result("BP318", fid, "Named in the report; held as a draft, so its evidence was not checked.",
+                                  where=ctx.report_name))
             if fid and status_of(f) in ("confirmed", "fixed", "not_fixed") and not re.search(
                     r"(?<![\w-])%s(?![\w-])" % re.escape(fid), text):
                 out.append(Result("BP309", fid, "Status is %s; the id does not appear in the report." % status_of(f),
@@ -582,7 +838,8 @@ def check_coverage(ctx):
         if key:
             rows[key] = row
     finding_ids = {str(f.get("id")) for f in (ctx.findings or [])}
-    stats = {"endpoints": len(surface), "closed": 0}
+    stats = {"endpoints": len(surface), "closed": 0, "tested": 0, "untested": 0}
+    soft = []
     for key in surface:
         name = "%s %s" % (key[0], key[1].replace("{}", "{id}"))
         row = rows.get(key)
@@ -608,13 +865,18 @@ def check_coverage(ctx):
                     "None of the listed captures holds a %s request to this path with a response." % key[0]))))
             if disposition == "finding" and str(row.get("finding", "")) not in finding_ids:
                 out.append(Result("BP405", name, "Finding %r is not in the register." % row.get("finding")))
+            elif hit and disposition == "pass" and all(e.status == 401 for ref in as_list(row.get("evidence")) for e in ctx.index.effective(
+                    ctx.index.resolve(ref) or "") if e.method == key[0] and rx.match(e.path) and e.status is not None):
+                if not str(row.get("reason", "")).strip():
+                    soft.append(Result("BP408", name, "Every captured answer is a 401."))
         elif disposition == "waived":
-            if not str(row.get("reason", "")).strip() or not str(row.get("authority", "")).strip():
-                out.append(Result("BP403", name, "A waiver needs both a reason and the name of the person who allowed it."))
-        elif disposition == "not_applicable" and not str(row.get("reason", "")).strip():
-            out.append(Result("BP403", name, "Not applicable needs a reason."))
+            if not _says_something(row.get("reason")) or not _names_someone(row.get("authority")):
+                out.append(Result("BP403", name, "A waiver needs a reason in words and the name of the person who allowed it."))
+        elif disposition == "not_applicable" and not _says_something(row.get("reason")):
+            out.append(Result("BP403", name, "Not applicable needs a reason in words."))
         if len(out) == problems:
             stats["closed"] += 1
+            stats["tested" if disposition in ("pass", "finding") else "untested"] += 1
     for key in rows:
         if key not in surface:
             out.append(Result("BP407", "%s %s" % (key[0], key[1].replace("{}", "{id}")),
@@ -623,11 +885,33 @@ def check_coverage(ctx):
     templates = [(m, _template_rx(p)) for m, p in surface]
     extra = [(k, label) for k, label in sorted(observed_endpoints(ctx.index, in_scope).items())
              if not any(m == k[0] and rx.match(k[1].replace("{}", "0")) for m, rx in templates)]
+    if surface and len(extra) > len(surface):
+        out.append(Result("BP410", "surface map", "The map lists %d endpoint(s); the evidence reaches %d more, for example %s %s." % (
+            len(surface), len(extra), extra[0][0][0], extra[0][0][1].replace("{}", "{id}"))))
+    stats["not_on_map"] = len(extra)
     for (method, path), label in extra[:25]:
         out.append(Result("BP406", "%s %s" % (method, path.replace("{}", "{id}")),
                           "Tested, according to the evidence, but absent from the surface map.", where=label))
+    if stats["endpoints"] >= 4 and stats["untested"] * 2 > stats["endpoints"]:
+        soft.append(Result("BP409", "coverage", "%d of %d endpoint(s) are closed as waived or not applicable; %d with a capture." % (
+            stats["untested"], stats["endpoints"], stats["tested"])))
     ctx.stats["coverage"] = stats
-    return out
+    return out + soft
+
+
+_EMPTY_WORDS = {"", "n/a", "na", "none", "nil", "-", "--", ".", "x", "xx", "tbd", "todo", "r", "ok", "skip", "skipped", "no"}
+_NOBODY = _EMPTY_WORDS | {"me", "myself", "i", "self", "tester", "the tester", "agent", "ai", "assistant", "client",
+                          "the client", "team", "someone", "user", "admin", "manager", "unknown"}
+
+
+def _says_something(value):
+    text = " ".join(str(value or "").split())
+    return text.lower() not in _EMPTY_WORDS and len(text) >= 12 and len(text.split()) >= 2
+
+
+def _names_someone(value):
+    text = " ".join(str(value or "").split())
+    return text.lower() not in _NOBODY and len(text) >= 3
 
 
 # -------------------------------------------------------------------- scoring

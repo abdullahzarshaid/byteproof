@@ -14,6 +14,10 @@ where a person should look, and an info line states what was or was not checked.
 | BP104 | blocker | Evidence used by a finding was never sealed | A finding leans on a file that was added after sealing. Run 'byteproof seal' so the file gets a recorded hash. |
 | BP105 | warning | No ledger was found, so integrity was not checked | Without a ledger nobody can tell whether a capture was edited after the test. Run 'byteproof seal'. |
 | BP106 | info | An evidence file is present but not sealed | New files are in the evidence folder. Seal them when they are final. |
+| BP107 | info | Some evidence files were not read as HTTP | These files are sealed and hashed but no request or response could be read from them, so no check can rest on them. Screenshots and tool output are expected here. If one of them is an HTTP capture, save it as raw text, HAR or a Burp export. |
+| BP108 | blocker | The surface map is not sealed | A ledger exists, but the surface map is not in it, or its last line was removed. The map decides what complete means, so it has to be sealed with the evidence. Run byteproof seal, and compare the ledger head with the copy you kept. |
+| BP109 | warning | A sealed file was replaced after it was sealed | The ledger shows that a file was sealed, then changed, then sealed again with --accept-changes. That can be honest (a capture was redacted) but a reader should know. The message names the files. |
+| BP110 | blocker | The ledger is not the one whose head was recorded | The head of the ledger differs from the head given with --expect-head or ledger_head in byteproof.json. The ledger was rebuilt, cut or replaced after that head was recorded, so nothing it says about the evidence can be relied on. |
 
 ## Findings against the evidence
 
@@ -35,6 +39,10 @@ where a person should look, and an info line states what was or was not checked.
 | BP214 | blocker | The finding rests only on content typed in by its author | The only captures behind the finding were typed into the ledger by the author rather than imported from a capture file. Import the real capture. |
 | BP215 | warning | The affected asset does not appear in the finding's own evidence | The finding names one host and the evidence was captured against another. |
 | BP216 | blocker | The finding record is incomplete or malformed | Give the finding an id and one of the supported statuses. |
+| BP217 | blocker | The retest shows no change from the original | The finding is marked fixed, but the retest capture shows what the original capture showed: the same status, headers and body, or a retest expectation that the original capture meets as well. A retest proves a fix only by showing a different answer. |
+| BP218 | blocker | The retest does not repeat the original request | The retest captures do not contain the request that the original evidence contains (same method and path). A capture of another endpoint says nothing about this finding. |
+| BP219 | blocker | An accepted finding names no one who accepted it | Accepting a risk is a decision by a named person. Add accepted_by with the name and role, and keep the evidence that shows the finding was real. |
+| BP220 | info | The proof offered for the finding is a refusal | Every answer in the evidence is a refusal (401, 403 or a redirect to sign-in) and the expectation names that refusal as the proof. That is right for a few findings, such as a missing lockout. For a finding that says access was gained it is the opposite of proof. A person should read it. |
 
 ## The report against the evidence
 
@@ -49,9 +57,15 @@ where a person should look, and an info line states what was or was not checked.
 | BP307 | warning | The request was captured without a response | The capture has the request without its response, so the printed status cannot be checked. |
 | BP308 | warning | The report names a finding that is not in the register | The report mentions a finding id that the register does not hold. |
 | BP309 | warning | A confirmed finding does not appear in the report | A finding with a live status is not mentioned in the report. |
-| BP310 | info | The report holds no proof blocks to check | Nothing in the report could be checked. In Markdown put proof in fenced code blocks; in Word use a monospace font or a code style. |
+| BP310 | warning | The report holds no proof that could be checked | Nothing in the report could be checked, so a PASS says nothing about it. In Markdown put proof in fenced code blocks; in Word use a monospace font or a code style. |
 | BP311 | warning | Proof printed under a finding comes from a capture outside that finding's evidence | The request and the status exist in the evidence folder, but not in the captures listed for the finding this section describes. Either the capture is missing from the finding's evidence list, or the proof shown belongs to another account or another test. This is how a report ends up showing an administrator's response as if a member had received it. |
 | BP312 | blocker | A count stated in the report differs from the count in the evidence | The register says what this number counts and which captures hold it. The number was recomputed from those captures and the report prints a different one in front of the same words. Correct the report from the capture. |
+| BP313 | warning | A status stated in the text for a request is not in the evidence | A line of the report outside any proof block names a request and a status together, for example in a table. That request is in the evidence, but never with that status. Correct the line, or add the capture that shows it. |
+| BP314 | warning | A block looks like proof but could not be read, so it was not checked | The block holds something that reads like proof (a request written in an unusual way, a script call, a decoded address) but no request or response could be read from it, so nothing in it was compared with the evidence. Print the exchange as it was captured: byteproof quote gives the exact text. |
+| BP315 | blocker | A request header that says who is asking differs from the capture | The request printed in the report carries a header that decides who is asking (Authorization, Cookie, Origin, Host or an X- header) and the capture that shows this answer does not carry it with that value. A finding about access depends on exactly this header, so the printed request is not the captured one. Quote the request from the capture and mask the secret part with [REDACTED]. |
+| BP316 | warning | The same request was captured with different answers and the report does not show which one this is | The evidence holds this request more than once, with different answers, for example 403 for one account and 200 for another. The report prints one of them with the account masked or absent, so the proof does not show whose request it was. List only the capture that belongs to the finding in its evidence, or state it with expect and request_header. |
+| BP317 | warning | A header or data printed on its own is in no capture | A block holds only headers, or only data, with no request. It was compared with every capture and not found. If it is a recommendation or a configuration sample, add an ignore entry for it with the reason; if it is proof, print it with its request. |
+| BP318 | blocker | The report presents a finding that the register holds as a draft | The report has text about this finding, but the register holds it as a draft, so none of the evidence checks ran for it. Confirm it with evidence or take it out of the report. |
 
 ## Coverage against the surface map
 
@@ -64,6 +78,9 @@ where a person should look, and an info line states what was or was not checked.
 | BP405 | blocker | A coverage row points to a finding that is not in the register | The row points to a finding id that does not exist. |
 | BP406 | warning | An endpoint seen in the evidence is not on the surface map | The evidence shows requests to an endpoint that is not on the surface map, so the map is not the full surface. |
 | BP407 | warning | A coverage row names an endpoint that is not on the surface map | The coverage file holds a row for an endpoint the surface map does not list. |
+| BP408 | warning | An endpoint marked tested was only ever answered with 401 | Every response captured for this endpoint is a 401. That usually means the token had expired or was missing, so the endpoint itself was not exercised. If the test was the unauthenticated request, say so in the row's reason. |
+| BP409 | warning | Most of the surface was closed without a test | More than half of the surface map is closed as waived or not applicable. That can be right, but a reader should see it. The verdict states how many endpoints were closed with a capture. |
+| BP410 | blocker | The evidence reaches more endpoints outside the surface map than the map lists | The captures reach more endpoints that are missing from the surface map than the map lists in total. That is what a map looks like after it was cut down to the part that was tested. Complete the map from reconnaissance; byteproof surface prints what the evidence saw. |
 
 ## Scoring
 

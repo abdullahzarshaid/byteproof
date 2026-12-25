@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import zipfile
+from html.parser import HTMLParser
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
@@ -251,31 +252,105 @@ def read_pdf(path):
     return blocks
 
 
+def blocks_of_text(text):
+    """Blocks for report text held in memory (Markdown), with proof outside fences located too."""
+    blocks = read_markdown(text)
+    if any(b.kind == "code" for b in blocks):
+        return split_plain(blocks, strict=True)
+    blocks = split_plain(blocks)
+    for b in blocks:
+        if b.kind == "code":
+            b.kind = "code_auto"
+    return blocks
+
+
+class _HtmlReader(HTMLParser):
+    """Text of an HTML report: pre and code elements are code, the rest is prose."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.blocks, self.buf, self.depth, self.skip, self.start = [], [], 0, 0, 1
+
+    def _flush(self, kind):
+        text = "".join(self.buf)
+        if text.strip():
+            self.blocks.append(Block(kind, text.strip("\n"), "line %d" % self.start))
+        self.buf, self.start = [], self.getpos()[0]
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style"):
+            self.skip += 1
+        elif tag in ("pre", "code", "samp", "kbd"):
+            if not self.depth:
+                self._flush("prose")
+            self.depth += 1
+        elif tag in ("br", "p", "div", "tr", "li", "h1", "h2", "h3", "h4", "table"):
+            self.buf.append("\n")
+        elif tag in ("td", "th"):
+            self.buf.append(" | ")
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style"):
+            self.skip = max(0, self.skip - 1)
+        elif tag in ("pre", "code", "samp", "kbd") and self.depth:
+            self.depth -= 1
+            if not self.depth:
+                self._flush("code")
+        elif tag in ("p", "div", "tr", "li", "h1", "h2", "h3", "h4"):
+            self.buf.append("\n")
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.buf.append(data)
+
+
+def read_html(text):
+    reader = _HtmlReader()
+    reader.feed(text)
+    reader.close()
+    reader._flush("code" if reader.depth else "prose")
+    return reader.blocks
+
+
+TEXT_TYPES = {".md": "markdown", ".markdown": "markdown", ".txt": "text", ".text": "text", ".rst": "text", "": "text"}
+
+
 def read_document(path):
     """Return a Document. Raises RuntimeError or ValueError with a plain reason."""
     path = Path(path)
     suffix = path.suffix.lower()
     notes = []
     if suffix == ".docx":
-        blocks, fmt = read_docx(path), "docx"
+        try:
+            blocks, fmt = read_docx(path), "docx"
+        except (zipfile.BadZipFile, ET.ParseError, KeyError, EOFError) as exc:
+            raise ValueError("%s is not a readable Word document (%s)" % (path.name, exc.__class__.__name__)) from exc
     elif suffix == ".pdf":
         blocks, fmt = read_pdf(path), "pdf"
         notes.append("PDF text is read line by line as it is laid out on the page. A wrapped line is accepted "
                      "when its visible part matches, so a difference after the wrap can go unseen.")
+    elif suffix in (".html", ".htm"):
+        blocks, fmt = read_html(http.decode_bytes(path.read_bytes())), "html"
+    elif suffix in TEXT_TYPES:
+        data = path.read_bytes()
+        if http.is_binary(data):
+            raise ValueError("%s is not text" % path.name)
+        text = http.decode_bytes(data)
+        blocks, fmt = read_markdown(text), TEXT_TYPES[suffix]
     else:
-        text = http.decode_bytes(path.read_bytes())
-        blocks, fmt = read_markdown(text), ("markdown" if suffix in (".md", ".markdown") else "text")
+        raise ValueError("%s: this format is not read. Save the report as Markdown, plain text, HTML, "
+                         "Word (.docx) or PDF" % path.name)
     if any(b.kind == "code" for b in blocks):
         before = len(blocks)
         blocks = split_plain(blocks, strict=True)
         if len(blocks) != before:
             notes.append("Requests or responses printed outside the marked code blocks were also read; "
-                         "body text in them was not checked.")
+                         "body text in them was compared only where it reads as data.")
     else:
         blocks = split_plain(blocks)
         if any(b.kind == "code" for b in blocks):
             notes.append("No marked code blocks were found; proof regions were located by their HTTP lines, "
-                         "and body text in them was not checked.")
+                         "and body text in them was compared only where it reads as data.")
             for b in blocks:
                 if b.kind == "code":
                     b.kind = "code_auto"

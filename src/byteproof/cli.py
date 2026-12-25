@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -19,7 +20,7 @@ examples:
   byteproof quote myjob evidence/a.txt   print a capture exactly as recorded, ready to paste
   byteproof explain BP302                what a rule means and what to do about it
 
-exit codes: 0 no blocker, 1 at least one blocker, 2 the input could not be read
+exit codes: 0 PASS, 1 FAIL (at least one blocker), 2 the input could not be read or nothing could be compared
 """
 
 
@@ -31,7 +32,7 @@ def _emit(verdict, args):
             verdict["verdict"], verdict["blockers"], verdict["warnings"], args.out))
     else:
         sys.stdout.write(body)
-    return 0 if verdict["verdict"] == "PASS" else 1
+    return {"PASS": 0, "FAIL": 1}.get(verdict["verdict"], 2)
 
 
 def cmd_check(args):
@@ -41,6 +42,8 @@ def cmd_check(args):
         print("unknown check group: %s (choose from %s)" % (", ".join(sorted(set(only) - set(GROUPS))), ", ".join(GROUPS)),
               file=sys.stderr)
         return 2
+    if args.expect_head:
+        ctx.expect_head = args.expect_head.strip().lower()
     verdict = engine.run(ctx, only=only, strict=args.strict)
     if args.record:
         Path(args.record).write_text(render.as_json(verdict), encoding="utf-8", newline="\n")
@@ -70,33 +73,30 @@ def cmd_report(args):
 def cmd_init(args):
     base = Path(args.dir)
     (base / "evidence").mkdir(parents=True, exist_ok=True)
+    path = base / engine.CONFIG_NAME
     made = []
-    templates = {
-        engine.CONFIG_NAME: {
-            "name": base.resolve().name,
-            "evidence": "evidence",
-            "scope": {"hosts": ["app.example.test"], "window": {"start": "2026-01-05", "end": "2026-01-16"}},
-            "external": False,
-            "ignore": [],
-        },
-        "findings.json": {"findings": []},
-        "surface.json": {"endpoints": []},
-        "coverage.json": {"rows": []},
-    }
-    for name, content in templates.items():
-        path = base / name
-        if not path.exists():
-            path.write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8", newline="\n")
-            made.append(name)
+    if not path.exists():
+        config = {"name": base.resolve().name, "evidence": "evidence",
+                  "scope": {"hosts": [], "window": {"start": "", "end": ""}},
+                  "ledger_head": "", "external": False, "ignore": []}
+        path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8", newline="\n")
+        made.append(engine.CONFIG_NAME)
     print("engagement folder ready: %s" % base)
-    print("created: %s" % (", ".join(made) if made else "nothing (files already present)"))
-    print("next: put captures in %s, then run 'byteproof seal %s' and 'byteproof check %s'" % (
-        base / "evidence", base, base))
+    print("created: %s" % (", ".join(made + ["evidence/"]) if made else "nothing new (the folder was already set up)"))
+    print("next:")
+    print("  1. put the captures in %s" % (base / "evidence"))
+    print("  2. byteproof seal %s            record a hash for every capture" % base)
+    print("  3. add findings.json, surface.json, coverage.json and the report as you have them (docs/FORMATS.md)")
+    print("  4. byteproof check %s           every part that is present is checked; the rest is named as not checked" % base)
+    print("The scope in %s is empty, so scope is not checked until you fill in the hosts and the dates." % engine.CONFIG_NAME)
     return 0
 
 
 def cmd_seal(args):
     ctx = engine.load(args.dir)
+    if not ctx.index.evidence_dir.is_dir():
+        print("no evidence folder at %s; nothing was sealed and no ledger was written" % ctx.index.evidence_dir, file=sys.stderr)
+        return 2
     if ctx.ledger_problems:
         print("the ledger is damaged and was not touched:", file=sys.stderr)
         for p in ctx.ledger_problems:
@@ -108,8 +108,11 @@ def cmd_seal(args):
         print("  replacement recorded: %s" % key)
     for key in summary["changed_not_sealed"]:
         print("  CHANGED since sealing, left as it is: %s" % key)
+    for name, why in ctx.index.skipped:
+        print("  left out: %s (%s)" % (name, why))
     print("ledger head: %s" % summary["head"])
-    print("Keep a copy of the head line somewhere the evidence author cannot edit.")
+    print("Keep this head where the author of the evidence cannot edit it, and give it back to the check:")
+    print("  byteproof check %s --expect-head %s" % (args.dir, summary["head"][:16]))
     return 1 if summary["changed_not_sealed"] else 0
 
 
@@ -118,6 +121,9 @@ def cmd_quote(args):
     key = ctx.index.resolve(args.capture)
     if key is None:
         print("capture not found under the evidence folder: %s" % args.capture, file=sys.stderr)
+        return 2
+    if key in ctx.index.notes:
+        print("%s is a note that was typed in, not a capture" % key, file=sys.stderr)
         return 2
     exchanges = ctx.index.effective(key)
     if not exchanges:
@@ -141,6 +147,12 @@ def cmd_list(args):
     for e in rows:
         print("%-7s %-50s %s  %s" % (e.method or "-", e.target[:50] or "-", e.status if e.status is not None else "---", e.label()))
     print("%d exchange(s)" % len(rows))
+    unread = sorted(k for k, i in ctx.index.files.items()
+                    if not i.get("exchanges") and not i.get("paired_with") and not i.get("note"))
+    for key in unread:
+        print("not read as HTTP: %s (%s)" % (key, ctx.index.files[key].get("kind", "?")), file=sys.stderr)
+    for name, why in ctx.index.skipped:
+        print("left out: %s (%s)" % (name, why), file=sys.stderr)
     return 0
 
 
@@ -148,10 +160,14 @@ def cmd_surface(args):
     ctx = engine.load(args.dir)
     in_scope = (lambda h: match.host_in_scope(h, ctx.scope_hosts)) if ctx.scope_hosts else None
     seen = checks.observed_endpoints(ctx.index, in_scope)
+    left_out = len(checks.observed_endpoints(ctx.index)) - len(seen)
     doc = {"endpoints": [{"method": m, "path": p.replace("{}", "{id}")} for (m, p) in sorted(seen)]}
     sys.stdout.write(json.dumps(doc, indent=2) + "\n")
     print("%d endpoint(s) seen in the evidence. This is a draft: the surface map should come from "
           "reconnaissance at the start of the test, not from what happened to be tested." % len(seen), file=sys.stderr)
+    if left_out:
+        print("%d more endpoint(s) were left out because their host is not in the scope in %s." % (
+            left_out, engine.CONFIG_NAME), file=sys.stderr)
     return 0
 
 
@@ -219,11 +235,13 @@ def build_parser():
     s.add_argument("dir", nargs="?", default=".")
     s.add_argument("--only", help="comma separated groups: " + ", ".join(GROUPS))
     s.add_argument("--record", help="also write the full verdict record as JSON to this file")
+    s.add_argument("--expect-head", metavar="HASH",
+                   help="the ledger head you recorded after sealing; a different ledger is a blocker")
     out_opts(s)
     s.set_defaults(func=cmd_check)
 
     s = sub.add_parser("report", help="check one report against one evidence folder")
-    s.add_argument("report", help="report file: .md, .txt, .docx or .pdf")
+    s.add_argument("report", help="report file: .md, .txt, .html, .docx or .pdf")
     s.add_argument("-e", "--evidence", required=True, help="folder that holds the captures")
     out_opts(s)
     s.set_defaults(func=cmd_report)
@@ -297,6 +315,12 @@ def main(argv=None):
         return args.func(args)
     except (OSError, ValueError) as exc:
         print("error: %s" % exc, file=sys.stderr)
+        return 2
+    except Exception as exc:  # an input this tool did not foresee: say so plainly, exit as unreadable input
+        if os.environ.get("BYTEPROOF_DEBUG"):
+            raise
+        print("error: the input could not be processed (%s: %s). Set BYTEPROOF_DEBUG=1 for the trace and "
+              "please report it." % (type(exc).__name__, exc), file=sys.stderr)
         return 2
 
 
