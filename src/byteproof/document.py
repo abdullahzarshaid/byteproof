@@ -48,9 +48,18 @@ class Document:
         return [b for b in self.blocks if b.kind.startswith("code")]
 
 
-def _is_proof_line(line):
+_QUOTE = re.compile(r"^(?:>\s?)+(?=[A-Z]{3,}\s|HTTP/)")
+
+
+def _is_proof_line(line, strict=False):
+    """A request line, a status line or a curl command.
+
+    With strict=True the request line must carry its HTTP version, which is
+    what separates printed proof from an endpoint mentioned in a sentence.
+    """
     line = line.strip()
-    return bool(http.REQ_LINE_LOOSE.match(line) or http.STATUS_LINE.match(line)
+    request = http.REQ_LINE if strict else http.REQ_LINE_LOOSE
+    return bool(request.match(line) or http.STATUS_LINE.match(line)
                 or (http.CURL_LINE.match(line) and "http" in line.lower()))
 
 
@@ -73,11 +82,12 @@ def read_markdown(text):
     return blocks
 
 
-def split_plain(blocks):
-    """Find proof regions inside prose when a document has no marked code.
+def split_plain(blocks, strict=False):
+    """Find proof regions inside prose: text printed as proof without code markup.
 
     A region starts at a request line, a status line or a curl command and
-    runs to the first blank line that is followed by ordinary prose.
+    runs to the first blank line that is followed by ordinary prose. Markdown
+    quote marks and HTML pre tags around such text are dropped.
     """
     out = []
     for block in blocks:
@@ -85,14 +95,15 @@ def split_plain(blocks):
             out.append(block)
             continue
         base = int(block.where.split()[1]) if block.where.startswith("line ") else None
-        lines = block.text.splitlines()
+        lines = [_QUOTE.sub("", re.sub(r"</?(?:pre|code)\b[^>]*>", "", l)) if strict else l
+                 for l in block.text.splitlines()]
         i, prose_start, prose = 0, 0, []
 
         def where(idx):
             return "line %d" % (base + idx) if base is not None else block.where
 
         while i < len(lines):
-            if not _is_proof_line(lines[i]):
+            if not _is_proof_line(lines[i], strict):
                 if not prose:
                     prose_start = i
                 prose.append(lines[i])
@@ -110,7 +121,7 @@ def split_plain(blocks):
                         break
                 region.append(line)
                 j += 1
-            out.append(Block("code", "\n".join(region), where(i)))
+            out.append(Block("code_auto" if strict else "code", "\n".join(region), where(i)))
             i = j
         if prose:
             out.append(Block("prose", "\n".join(prose), where(prose_start)))
@@ -254,7 +265,13 @@ def read_document(path):
     else:
         text = http.decode_bytes(path.read_bytes())
         blocks, fmt = read_markdown(text), ("markdown" if suffix in (".md", ".markdown") else "text")
-    if not any(b.kind == "code" for b in blocks):
+    if any(b.kind == "code" for b in blocks):
+        before = len(blocks)
+        blocks = split_plain(blocks, strict=True)
+        if len(blocks) != before:
+            notes.append("Requests or responses printed outside the marked code blocks were also read; "
+                         "body text in them was not checked.")
+    else:
         blocks = split_plain(blocks)
         if any(b.kind == "code" for b in blocks):
             notes.append("No marked code blocks were found; proof regions were located by their HTTP lines, "

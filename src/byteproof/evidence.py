@@ -21,6 +21,7 @@ from pathlib import Path
 from . import http
 
 LEDGER_NAME = "byteproof.ledger.jsonl"
+MAX_PARSE_BYTES = 50 * 1024 * 1024
 ZERO = "0" * 64
 IGNORED = {".ds_store", "thumbs.db", "desktop.ini", LEDGER_NAME}
 _PAIR_TOKEN = re.compile(r"(?i)(?:^|[\W_])(request|response|req|resp|res|rq|rs)(?=$|[\W_])")
@@ -51,6 +52,12 @@ class Index:
     def add_file(self, path):
         path = Path(path)
         key = rel(self.base, path)
+        size = path.stat().st_size
+        if size > MAX_PARSE_BYTES:
+            # Hash it in pieces and leave it unread: a very large file is sealed, not interpreted.
+            self.files[key] = {"sha256": sha256_file(path), "size": size, "kind": "too large to read", "exchanges": 0}
+            self._by_file[key] = []
+            return key
         data = path.read_bytes()
         kind, exchanges = http.parse_capture(data, key)
         self.files[key] = {

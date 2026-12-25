@@ -540,6 +540,39 @@ class ReportTests(Workspace):
         hits = [r for r in v["results"] if r["rule"] == "BP505"]
         self.assertEqual([h["subject"] for h in hits], ["F-01"])
 
+    def test_short_body_with_one_digit_changed(self):
+        cap = RAW.replace('{"id":7,"email":"seven@example.test","role":"member"}', '{"ok":1}')
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "", '{"ok":0}'), {"evidence/a.txt": cap})
+        self.assertEqual(rules_of(v, "blocker"), ["BP305"])
+        v = self.run_report(self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK", "", '{"ok":1}'), {"evidence/a.txt": cap})
+        self.assertEqual(rules_of(v, "blocker"), [])
+
+    def test_proof_outside_the_code_blocks_is_still_read(self):
+        body = (self.block("GET /api/users/7 HTTP/1.1", "", "HTTP/1.1 200 OK")
+                + "\nQuoted in the text:\n\n> GET /api/users/7 HTTP/1.1\n> Host: app.example.test\n>\n> HTTP/1.1 500 Internal Server Error\n\n"
+                + "<pre>\nDELETE /api/users/7 HTTP/1.1\n</pre>\n\nThe endpoint GET /api/other is only mentioned here.\n")
+        v = self.run_report(body)
+        self.assertEqual(rules_of(v, "blocker"), ["BP301", "BP302"])
+
+    def test_expectation_without_a_response_condition_is_refused(self):
+        self.write("evidence/a.txt", RAW.replace("200 OK", "403 Forbidden"))
+        self.write("findings.json", json.dumps({"findings": [{
+            "id": "F-01", "status": "confirmed", "evidence": ["evidence/a.txt"],
+            "expect": [{"capture": "evidence/a.txt", "method": "GET"}]}]}))
+        v = self.check(only=["findings"])
+        self.assertIn("BP208", rules_of(v, "blocker"))
+
+    def test_slow_pattern_in_a_count_is_refused_at_once(self):
+        import time
+        self.write("evidence/a.txt", RAW.replace('"role":"member"', '"role":"' + "a" * 40 + '!"'))
+        self.write("findings.json", json.dumps({"findings": [{
+            "id": "F-01", "status": "confirmed", "evidence": ["evidence/a.txt"],
+            "counts": [{"statement": "matches", "value": 1, "captures": ["evidence/a.txt"], "method": "regex", "pattern": "(a+)+$"}]}]}))
+        started = time.time()
+        v = self.check(only=["findings"])
+        self.assertLess(time.time() - started, 5)
+        self.assertTrue(any("pattern" in r["message"] for r in v["results"]))
+
 
 class CoverageTests(Workspace):
     def setup_cov(self, rows, surface=("GET /api/users/{id}", "DELETE /api/users/{id}")):

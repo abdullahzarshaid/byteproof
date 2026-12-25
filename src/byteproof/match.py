@@ -73,7 +73,7 @@ def body_fragments(body):
         if not text or MARK_BODY.fullmatch(text):
             continue
         core = MARK_BODY.sub("", squash(text))
-        if len(re.sub(r"[\W_]+", "", core)) < 6:
+        if len(re.sub(r"[\W_]+", "", core)) < 2:
             continue
         yield offset, text
 
@@ -81,7 +81,7 @@ def body_fragments(body):
 def fragment_in(fragment, squashed_haystack):
     """True when a printed line occurs in a captured body, ignoring whitespace."""
     needle = squash(fragment)
-    if needle in squashed_haystack:
+    if needle in squashed_haystack or (needle.endswith(",") and needle[:-1] in squashed_haystack):
         return True
     rx = _wild(fragment, MARK_BODY, squash=True)
     return bool(rx and rx.search(squashed_haystack))

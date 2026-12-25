@@ -191,7 +191,7 @@ the hashes of the report and the register, so it can be filed with the job.
 python -m unittest discover -s tests
 ```
 
-89 tests, standard library only, including the agent server over standard input and output.
+93 tests, standard library only, including the agent server over standard input and output.
 
 ## Background
 

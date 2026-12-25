@@ -67,9 +67,15 @@ def check_integrity(ctx):
 # ------------------------------------------------------------------- findings
 def _expectation_met(ctx, exp, where_label):
     """Return (ok, message)."""
-    key = ctx.index.resolve(exp.get("capture", ""))
+    if not isinstance(exp, dict):
+        return False, "an expectation must be an object with a capture and at least one condition"
+    key = ctx.index.resolve(str(exp.get("capture", "")))
     if key is None:
         return False, "capture %r is not in the evidence folder" % exp.get("capture")
+    if not any(exp.get(k) not in (None, "", [], {}) for k in (
+            "status", "body_contains", "body_not_contains", "header", "request_header")):
+        return False, ("the expectation names no condition on the response (status, body_contains, "
+                       "body_not_contains, header), so it would accept any answer, a refusal included")
     pool = ctx.index.effective(key)
     method = str(exp.get("method", "")).upper()
     target = exp.get("target") or exp.get("path")
@@ -106,6 +112,12 @@ def _expectation_met(ctx, exp, where_label):
     return False, reasons[0] if reasons else "nothing to compare"
 
 
+# A pattern comes from the register, which may be written by someone else. A group
+# that repeats and contains a repeat can take exponential time, so it is refused.
+_NESTED_REPEAT = re.compile(r"\((?:[^()\\]|\\.)*[+*}](?:[^()\\]|\\.)*\)\s*(?:[+*]|\{\d)")
+MAX_REGEX_BODY = 2_000_000
+
+
 def _json_at(value, dotted):
     for part in [p for p in str(dotted).split(".") if p]:
         if isinstance(value, list) and part.isdigit():
@@ -132,11 +144,14 @@ def _count(ctx, spec):
     if method == "exchanges":
         return len(exchanges), None
     if method == "regex":
+        pattern = str(spec.get("pattern", ""))
+        if len(pattern) > 300 or _NESTED_REPEAT.search(pattern):
+            return None, "the pattern is too long or repeats a group that itself repeats; write a simpler one"
         try:
-            rx = re.compile(str(spec.get("pattern", "")))
+            rx = re.compile(pattern)
         except re.error as exc:
             return None, "the pattern is not valid: %s" % exc
-        return sum(len(rx.findall(e.resp_body)) for e in exchanges), None
+        return sum(len(rx.findall(e.resp_body[:MAX_REGEX_BODY])) for e in exchanges), None
     total, seen = 0, False
     for e in exchanges:
         try:
