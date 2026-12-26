@@ -11,7 +11,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from .door import read_capture
-from .run import decide
+from .run import decide, exposing_attempt
 
 SCOPE_WORDS = {"none": "", "own": " (an object of its own)", "peer": " (an object of another user in its tenant)",
                "foreign": " (an object of another tenant)"}
@@ -34,14 +34,24 @@ def build(store, door, title="Access control test"):
     cases = store.cases()
     read_body = lambda cap: read_capture(door.evidence / cap)
 
+    # No run may point at a case that is not in the record, so a deleted case cannot leave its
+    # evidence orphaned and uncounted.
+    case_ids = {c["id"] for c in cases}
+    for r in store.runs():
+        if r["case_id"] is not None and r["case_id"] not in case_ids:
+            raise NotSound("a run points at case %s, which is not in the record" % r["case_id"])
+
     # The page rests on two trusted things only: the handout the record was opened with (its
     # fixed surface and policy) and the sealed runs. Never the mutable case row. For each case:
     # check its question against the handout, check that its sealed runs are its own, and derive
-    # the verdict those runs imply. For a case that has been CLOSED, the stored verdict must match
-    # that - a closed verdict a dropped trigger forged is caught here. An open case (never judged,
-    # or reopened to be looked at again) carries no verdict to trust: its status column is ignored,
-    # and it is reported from its evidence alone. So a status or a policy rewritten in the database
-    # cannot turn an exposure into a clean line, and reopening a case cannot make a finding vanish.
+    # the verdict those runs imply. Exposure is decided over EVERY attempt, each against a control
+    # for the same object, so a leak proven once stays a finding even if the case is later reopened
+    # and sent a refused attempt or a mismatched control. For a case that has been CLOSED, the
+    # stored verdict must match the evidence - a closed verdict a dropped trigger forged, or an
+    # exposure hidden behind a 'held', is caught here. An open case carries no verdict to trust: its
+    # status column is ignored and it is reported from its evidence alone.
+    expo = {}
+
     def implied(c):
         runs_c = store.runs(c["id"])
         for r in runs_c:
@@ -52,6 +62,10 @@ def build(store, door, title="Access control test"):
                 raise NotSound("the control of %s/%s was made by the case's own caller" % (c["endpoint"], c["actor"]))
         if not any(r["purpose"] == "attempt" for r in runs_c):
             return "planned"
+        att, ctl = exposing_attempt(c, runs_c, read_body)
+        if att is not None:
+            expo[c["id"]] = (att, ctl)
+            return "exposed"
         return decide(c, runs_c, read_body)[0]
 
     imp = {}
@@ -118,8 +132,7 @@ def build(store, door, title="Access control test"):
     for i, name in enumerate(sorted(exposed), 1):
         group, e = exposed[name], endpoints[name]
         first = sorted(group, key=lambda c: 0 if c["closed"] else 1)[0]   # quote a closed one if there is one
-        attempt = store.runs(first["id"], "attempt")[-1]
-        control = [r for r in store.runs(first["id"], "control") if r["shape"] == "data"][-1]
+        attempt, control = expo[first["id"]]                              # the attempt that leaked and its control
         out += ["### F-%02d: %s %s answers callers the policy refuses" % (i, e["method"], e["template"]), "",
                 "The written policy refuses these callers. The application answered them with the same content it "
                 "gives an allowed caller.", "",

@@ -748,6 +748,45 @@ class Opponent(unittest.TestCase):
         self.assertIn("not recorded by the door", row["how"])
 
 
+class ExposureIsAFact(unittest.TestCase):
+    """Once an attempt was answered the resource, a later refusal or a mismatched control cannot unmake it."""
+
+    CASE = {"policy": "deny", "endpoint": "e", "actor": "m", "id": 1}
+
+    def test_a_later_refused_attempt_does_not_hide_the_exposure(self):
+        from byteproof.harness.run import exposing_attempt
+        runs = [
+            {"purpose": "control", "shape": "data", "actor": "admin", "path": "/p", "capture": "c.txt"},
+            {"purpose": "attempt", "shape": "data", "actor": "m", "path": "/p", "capture": "a1.txt"},   # leaked
+            {"purpose": "attempt", "shape": "denied", "actor": "m", "path": "/p", "capture": "a2.txt"}, # later refusal
+        ]
+        body = {"c.txt": (200, '{"secret":"S3cretV"}'), "a1.txt": (200, '{"secret":"S3cretV"}'), "a2.txt": (401, "no")}
+        att, ctl = exposing_attempt(self.CASE, runs, lambda cap: body[cap])
+        self.assertEqual((att["capture"], ctl["capture"]), ("a1.txt", "c.txt"))
+
+    def test_a_control_on_another_object_cannot_mask_the_exposure(self):
+        from byteproof.harness.run import exposing_attempt
+        runs = [
+            {"purpose": "control", "shape": "data", "actor": "admin", "path": "/p", "capture": "good.txt"},
+            {"purpose": "attempt", "shape": "data", "actor": "m", "path": "/p", "capture": "a.txt"},
+            {"purpose": "control", "shape": "data", "actor": "admin", "path": "/other", "capture": "bogus.txt"},  # different object
+        ]
+        body = {"good.txt": (200, '{"v":"MATCHED6"}'), "a.txt": (200, '{"v":"MATCHED6"}'), "bogus.txt": (200, '{"v":"different0"}')}
+        att, ctl = exposing_attempt(self.CASE, runs, lambda cap: body[cap])
+        self.assertIsNotNone(att)                       # the same-object control still proves it
+        self.assertEqual(ctl["path"], "/p")
+
+    def test_without_a_control_for_that_object_no_exposure_is_claimed(self):
+        from byteproof.harness.run import exposing_attempt
+        runs = [
+            {"purpose": "attempt", "shape": "data", "actor": "m", "path": "/p", "capture": "a.txt"},
+            {"purpose": "control", "shape": "data", "actor": "admin", "path": "/other", "capture": "c.txt"},
+        ]
+        body = {"a.txt": (200, '{"v":"COMMON6V"}'), "c.txt": (200, '{"v":"COMMON6V"}')}
+        att, ctl = exposing_attempt(self.CASE, runs, lambda cap: body[cap])
+        self.assertIsNone(att)        # a different-object control cannot stand in; this stays not-proven
+
+
 class WriteUp(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

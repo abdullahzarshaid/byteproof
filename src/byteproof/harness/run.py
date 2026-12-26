@@ -169,6 +169,28 @@ def decide(case, runs, read_body):
     return "held", said
 
 
+def exposing_attempt(case, runs, read_body):
+    """The first attempt of a deny case that was answered with the resource, and its control, or (None, None).
+
+    `decide` judges from the LAST attempt, because that is what a live verdict is set on. The write-up
+    needs more: an exposure is a fact about the application - the server DID answer a refused caller once -
+    and neither a later refused attempt nor a later mismatched control unmakes it. So this scans EVERY
+    attempt, and pairs each only with a control for the SAME object (same path), so a control sent against
+    a different object cannot be passed off as "the allowed caller got nothing". It is the write-up's
+    authority on exposure, which an agent that can reopen a case and send more requests must not be able
+    to bury.
+    """
+    if case["policy"] != "deny":
+        return None, None
+    for att in [r for r in runs if r["purpose"] == "attempt" and r["shape"] in ("data", "other")]:
+        _st, att_body = read_body(att["capture"])
+        for ctl in [r for r in runs if r["purpose"] == "control" and r["shape"] == "data" and r["path"] == att["path"]]:
+            _s, ctl_body = read_body(ctl["capture"])
+            if any(v in att_body for v in _strings(ctl_body)):
+                return att, ctl
+    return None, None
+
+
 def judge(store, door, case_id):
     """Decide one case from its captures alone, and write the verdict."""
     attempts = store.runs(case_id, "attempt")
