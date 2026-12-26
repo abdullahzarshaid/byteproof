@@ -261,6 +261,15 @@ def cmd_harness(args):
         from .harness.door import KeyMissing
         store = Store(folder / "record.sqlite3")
         try:
+            # Write up only against the surface and policy this record was built with. The connector
+            # records that handout's hash when the record is first opened; if it is present and does
+            # not match the files handed here, these are the wrong files and the page is refused. (A
+            # record built straight through the door records no hash; its per-run seals and the
+            # per-case handout check in build() still apply.)
+            import hashlib
+            mark = hashlib.sha256((folder / "surface.json").read_bytes() + b"\n" + (folder / "policy.json").read_bytes()).hexdigest()
+            if store.meta("handout") not in (None, mark):
+                raise writeup.NotSound("the surface or policy handed to the write-up is not the one this record was built with")
             door = Door(store, args.base, folder / "evidence", surface, policy)
             out = writeup.write(store, door, folder / "report.md")
         except (writeup.NotSound, KeyMissing) as exc:

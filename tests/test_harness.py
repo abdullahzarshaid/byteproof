@@ -872,7 +872,7 @@ class WriteUpRecomputesVerdicts(unittest.TestCase):
             writeup.build(store, door)
         store.close()
 
-    def test_a_reopened_case_is_not_reported_as_a_result(self):
+    def test_a_reopened_held_case_is_not_reported_as_a_result(self):
         # a held case reopened to be looked at again keeps its old status but is no longer final
         import re
         from byteproof.harness import writeup
@@ -886,6 +886,23 @@ class WriteUpRecomputesVerdicts(unittest.TestCase):
         held = lambda t: int(re.search(r"proven to hold \| (\d+)", t).group(1))
         self.assertEqual(held(after), held(before) - 1)      # it drops out of the proven count
         self.assertIn("## No verdict", after)                # and is listed as having none
+
+    def test_reopening_an_exposed_case_does_not_bury_the_finding(self):
+        # the agent can reopen a case; it must not be able to hide an exposure that way
+        import re
+        from byteproof.harness import writeup
+        folder, base, policy, surface = self._job()
+        store, door = self._reopen(folder, base, policy, surface)
+        before = writeup.build(store, door)
+        target = next(c for c in store.cases() if c["status"] == "exposed")
+        store.reopen(target["id"], "re-checking this exposure")
+        after = writeup.build(store, door)
+        store.close()
+        findings = lambda t: t.count("### F-")
+        answered = lambda t: int(re.search(r"but answered \| (\d+)", t).group(1))
+        self.assertEqual(findings(after), findings(before))  # the finding is still written up
+        self.assertEqual(answered(after), answered(before))  # still counted
+        self.assertIn("reopened", after)                     # and marked as reopened, not dropped
 
 
 class Seal(unittest.TestCase):

@@ -87,7 +87,7 @@ referee writeup job
 byteproof report job/report.md -e job/evidence
 ```
 
-`writeup` writes `report.md` from the record: every number is counted, and every request and response is the capture file, quoted. It refuses when a run in the record is not sound, and it does not trust the stored verdict: it re-derives each one from the sealed runs and refuses if any disagrees, so the page rests on the evidence and not on a status column. The second command is the ByteProof report check, run on that page against the same captures. It passes with nothing to say. Change one status line in the page by hand and it fails.
+`writeup` writes `report.md` from the record: every number is counted, and every request and response is the capture file, quoted. It refuses when a run in the record is not sound, and it does not trust the stored verdict: it re-derives each one from the sealed runs and refuses if any disagrees, so the page rests on the evidence and not on a status column. It reports a finding from its evidence whether or not the case is still closed, so reopening a case cannot withdraw a finding, and it refuses to run against a surface or policy that is not the one the record was built with. The second command is the ByteProof report check, run on that page against the same captures. It passes with nothing to say. Change one status line in the page by hand and it fails.
 
 The door adds a plain `X-Test-Account` header to every request, so a capture names its sender even though the credential is masked.
 
