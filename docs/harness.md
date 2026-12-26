@@ -45,7 +45,8 @@ The answer sheet is not a second description that could drift from the applicati
 - A run is never changed, removed, or replaced by another row written over it.
 - The question a case asks is never changed.
 - No verdict without a captured attempt.
-- "Held" needs three things: a refusal, a control request by an allowed caller that returned data, and, for a signed-in caller, proof that the same session the refusal was made on was still alive afterwards. A session renewed after the refusal does not count.
+- "Held" needs every attempt to be a refusal (a case answered the resource even once is a finding, or unresolved, never held), an allowed caller who returned data for the same object (so a refusal is told apart from a broken endpoint), and, for a signed-in caller, proof that the same session the refusal was made on was still alive afterwards. A session renewed after the refusal does not count.
+- "Exposed" is decided over every attempt, each paired only with a control for the same object, so a leak proven once stays a finding even if the case is later reopened and sent a refused attempt or a mismatched control.
 - "Exposed" and "as expected" need an attempt that returned content.
 - "Not proven" needs a reason.
 - A closed case is frozen until it is reopened with a written reason, and a reopening is written once, on a closed case, and used once.

@@ -66,7 +66,10 @@ def build(store, door, title="Access control test"):
         if att is not None:
             expo[c["id"]] = (att, ctl)
             return "exposed"
-        return decide(c, runs_c, read_body)[0]
+        verdict = decide(c, runs_c, read_body)[0]
+        if verdict == "exposed":   # decide and exposing_attempt share one rule, so this cannot happen
+            raise NotSound("the exposure rule disagreed with itself for %s/%s" % (c["endpoint"], c["actor"]))
+        return verdict
 
     imp = {}
     for c in cases:

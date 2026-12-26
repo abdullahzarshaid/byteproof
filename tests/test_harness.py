@@ -153,6 +153,17 @@ class RecordRules(unittest.TestCase):
         self.add(self.deny, "session", "data")
         self.s.set_verdict(self.deny, "held")
 
+    def test_held_is_refused_when_any_attempt_was_answered_with_data(self):
+        # an answered-data attempt, then a later refusal, as an agent might add by reopening
+        self.s.add_run(self.deny, "attempt", "x", "GET", "/p", 200, "data", "a1.txt", "a" * 64, session_id="s1")
+        self.s.add_run(self.deny, "control", "y", "GET", "/p", 200, "data", "c.txt", "b" * 64, session_id="s1")
+        self.s.add_run(self.deny, "attempt", "x", "GET", "/p", 401, "denied", "a2.txt", "d" * 64, session_id="s1")
+        self.s.add_run(self.deny, "session", "x", "GET", "/me", 200, "data", "s.txt", "e" * 64, session_id="s1")
+        with self.assertRaises(Refused):
+            self.s.set_verdict(self.deny, "held")            # the earlier data answer forbids 'held'
+        self.s.set_verdict(self.deny, "exposed", "leaked")   # exposed is still allowed for the same record
+        self.assertEqual(self.s.case(self.deny)["status"], "exposed")
+
     def test_held_needs_the_same_session_not_a_renewed_one(self):
         # the attempt refused on session X; the only live session afterwards is a different session Y
         self.s.add_run(self.deny, "attempt", "x", "GET", "/p", 403, "denied", "a.txt", "a" * 64, session_id="X")
@@ -785,6 +796,20 @@ class ExposureIsAFact(unittest.TestCase):
         body = {"a.txt": (200, '{"v":"COMMON6V"}'), "c.txt": (200, '{"v":"COMMON6V"}')}
         att, ctl = exposing_attempt(self.CASE, runs, lambda cap: body[cap])
         self.assertIsNone(att)        # a different-object control cannot stand in; this stays not-proven
+
+    def test_an_answered_attempt_with_no_same_object_control_is_not_proven_never_held(self):
+        # the live judge must reach the same answer as the write-up: an answered deny attempt that no
+        # allowed caller was tried against for the same object is unresolved, never a clean 'held'
+        from byteproof.harness.run import decide
+        case = {"policy": "deny", "endpoint": "e", "actor": "m", "id": 1, "needs_session": 0}
+        runs = [
+            {"purpose": "attempt", "shape": "data", "actor": "m", "path": "/p", "capture": "a.txt", "status_code": 200},
+            {"purpose": "attempt", "shape": "denied", "actor": "m", "path": "/p", "capture": "a2.txt", "status_code": 401},
+            {"purpose": "control", "shape": "data", "actor": "admin", "path": "/other", "capture": "c.txt", "status_code": 200},
+        ]
+        body = {"a.txt": (200, '{"v":"SECRET9"}'), "a2.txt": (401, "no"), "c.txt": (200, '{"v":"SECRET9"}')}
+        status, _why = decide(case, runs, lambda cap: body[cap])
+        self.assertEqual(status, "not_proven")
 
 
 class WriteUp(unittest.TestCase):

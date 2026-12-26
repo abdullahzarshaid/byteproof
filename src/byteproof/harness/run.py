@@ -128,32 +128,43 @@ def decide(case, runs, read_body):
     """The verdict the rules imply for a case, from its runs and captures alone. Sends nothing.
 
     `runs` is every run of the case (already checked sound); `read_body(capture)` returns (status, body).
-    This is the one place the verdict is derived, used both when judging live and when the write-up
-    re-derives the verdict from the sealed record instead of trusting the stored status.
+    This is the one place a verdict is derived, used both when judging live and when the write-up re-derives
+    it from the sealed record instead of trusting the stored status. Exposure is judged by exposing_attempt
+    over every attempt, so a live verdict and the write-up can never disagree about a leak.
     """
     attempts = [r for r in runs if r["purpose"] == "attempt"]
     if not attempts:
         return "not_proven", "no attempt was sent"
-    att = attempts[-1]
-    _status, att_body = read_body(att["capture"])
 
     if case["policy"] == "allow":
+        att = attempts[-1]
         if att["shape"] == "data":
             return "as_expected", ""
         return "not_proven", f"the policy allows this, but the answer was not data ({att['shape']}, {att['status_code']})"
 
-    controls = [r for r in runs if r["purpose"] == "control" and r["shape"] == "data"]
-    if not controls:
-        return "not_proven", "no control request returned data, so a refusal cannot be told from a broken endpoint"
-    _s, ctl_body = read_body(controls[-1]["capture"])
-    leaked = sorted(v for v in _strings(ctl_body) if v in att_body)
-
-    if att["shape"] in ("data", "other") and leaked:
+    # A deny case. If any attempt was answered the resource and an allowed caller got the same thing for
+    # the SAME object, that is the finding, whatever a later attempt showed.
+    att, ctl = exposing_attempt(case, runs, read_body)
+    if att is not None:
+        _s, ctl_body = read_body(ctl["capture"])
+        _s2, att_body = read_body(att["capture"])
+        leaked = sorted(v for v in _strings(ctl_body) if v in att_body)
         return "exposed", f"the answer carries what the allowed caller gets ({len(leaked)} values, first: {leaked[0]})"
-    if att["shape"] == "data":
-        return "not_proven", "answered with data that the control did not return; a person must read it"
+
+    # No confirmed leak. A denied caller still answered with data, with no allowed caller tried for the
+    # same object, is unresolved - never 'held'; a person must read it.
+    if any(a["shape"] == "data" for a in attempts):
+        return "not_proven", "a denied caller was answered with data, but no allowed caller was tried for the same object; a person must read it"
+
+    att = attempts[-1]
     if att["shape"] == "error":
         return "not_proven", f"the attempt ended in an error ({att['status_code']})"
+
+    # Every attempt was refused. 'held' needs an allowed caller who got data for the SAME object (so a
+    # refusal is told apart from a broken endpoint) and, for a signed-in caller, the same session alive after.
+    controls = [r for r in runs if r["purpose"] == "control" and r["shape"] == "data" and r["path"] == att["path"]]
+    if not controls:
+        return "not_proven", "no allowed caller returned data for this object, so a refusal cannot be told from a broken endpoint"
     how = "refused with %d" % att["status_code"]
     if att["status_code"] == 200:
         how = "answered 200 with %s, and nothing the allowed caller gets is in it" % (

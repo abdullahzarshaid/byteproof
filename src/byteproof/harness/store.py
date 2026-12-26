@@ -171,6 +171,7 @@ WHEN NEW.status = 'held' AND (
   NEW.policy <> 'deny'
   OR (SELECT shape FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' ORDER BY id DESC LIMIT 1)
      NOT IN ('denied','empty','other')
+  OR EXISTS(SELECT 1 FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' AND shape = 'data')
   OR NOT EXISTS(SELECT 1 FROM runs WHERE case_id = NEW.id AND purpose = 'control' AND shape = 'data')
   OR (NEW.needs_session = 1 AND NOT EXISTS(
         SELECT 1 FROM runs s WHERE s.case_id = NEW.id AND s.purpose = 'session' AND s.shape = 'data'
@@ -184,8 +185,7 @@ DROP TRIGGER IF EXISTS exposed_rules;
 CREATE TRIGGER exposed_rules BEFORE UPDATE ON cases
 WHEN NEW.status = 'exposed' AND (
   NEW.policy <> 'deny'
-  OR (SELECT shape FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' ORDER BY id DESC LIMIT 1)
-     NOT IN ('data','other'))
+  OR NOT EXISTS(SELECT 1 FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' AND shape IN ('data','other')))
 BEGIN SELECT RAISE(ABORT, 'exposed needs a refused-by-policy attempt that returned content'); END;
 
 DROP TRIGGER IF EXISTS as_expected_rules;
