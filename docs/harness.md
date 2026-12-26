@@ -51,14 +51,18 @@ The answer sheet is not a second description that could drift from the applicati
 - A closed case is frozen until it is reopened with a written reason, and a reopening is written once, on a closed case, and used once.
 - A setting of the record is written once and never changed or replaced.
 
-These rules are reapplied every time a record is opened, so a record made by an older build gains any rule it was missing.
+These rules are reapplied every time a record is opened - each is dropped and rebuilt from the current text, not only added when absent - so a record made by an older build is brought up to the current rules, including a rule whose wording has since been tightened.
 
 Two more checks sit outside the database, in the door:
 
 - **Every run is sealed.** The door signs each run with a key that is kept outside the job folder. The judge and the write-up refuse a run that does not carry the door's seal, so a request typed straight into the database counts for nothing.
 - **Every capture is hashed.** A capture file that is missing or was changed after it was recorded makes its case "not proven".
 
-The policy and the surface that were handed out are fixed when the record is started. If either file is changed later, the door does not open on that record.
+The policy and the surface that were handed out are fixed when the record is started. If either file is changed later, the door does not open on that record. The write-up checks each case's own policy against that handout before it trusts the case, so a policy flipped in the database cannot turn an exposure into a benign result.
+
+### Where the line is
+
+The agent reaches the record only through the door's tools; it cannot run SQL, so the rules and seals above hold against it. A program with direct access to the database file is a different matter: it runs as the same user as the door, so it also holds the signing key and could forge a seal as easily as edit a row. The in-database rules make that tampering harder and the per-run seal makes content tampering evident, but the real boundary there is the operating system. For separation you can rely on, run the agent as another user or in a container, so it never shares the key. For the same reason the runs are not chained against deletion: the only party who could delete one already holds the key.
 
 ## Try to cheat it
 

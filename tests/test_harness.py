@@ -271,6 +271,28 @@ class RecordRules(unittest.TestCase):
         finally:
             s.close()
 
+    def test_a_rule_whose_text_changed_is_replaced_on_open_not_kept(self):
+        # a record whose held_rules was weakened, the way a dropped-and-recreated trigger could be
+        p = self.tmp / "weak.sqlite3"
+        s = Store(p)
+        cid = s.add_case("admin_users", "alice@acme", "none", "deny", True)
+        s.close()
+        raw = sqlite3.connect(str(p))
+        raw.executescript("DROP TRIGGER held_rules;"                      # waves every 'held' through
+                          "CREATE TRIGGER held_rules BEFORE UPDATE ON cases WHEN 0 "
+                          "BEGIN SELECT RAISE(ABORT,'weakened'); END;")
+        raw.commit(); raw.close()
+        s = Store(p)                                                      # opening must restore the real rule
+        try:
+            sql = s.db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='held_rules'").fetchone()[0]
+            self.assertNotIn("weakened", sql)                             # the weak body is gone, not kept
+            self.assertIn("session_id", sql)                              # the current body is back
+            s.add_run(cid, "attempt", "x", "GET", "/p", 200, "data", "w1.txt", "a" * 64, session_id="s1")
+            with self.assertRaises(Refused):                              # and the restored rule bites
+                s.set_verdict(cid, "held")                                # held on an attempt that returned data
+        finally:
+            s.close()
+
     def test_one_capture_one_run(self):
         self.s.add_run(self.deny, "attempt", "x", "GET", "/p", 403, "denied", "same.txt", "a" * 64)
         with self.assertRaises(Refused):
@@ -790,35 +812,80 @@ class WriteUp(unittest.TestCase):
 
 
 class WriteUpRecomputesVerdicts(unittest.TestCase):
-    """The write-up re-derives every verdict from the sealed runs and refuses a status a trigger-drop could have forged."""
+    """The write-up rests on the sealed runs and the handout, not the case row: it re-derives every
+    verdict and refuses a status or a policy a trigger-drop could have forged, and never reports an
+    open case as a result."""
+
+    def _job(self):
+        # Build one honest record by walking the lab, then close it so a test can tamper the file
+        # and reopen. The recompute reads captures and seals from disk, so the server is not needed after.
+        from byteproof.harness import writeup
+        from byteproof.lab.export import surface as lab_surface
+        folder = Path(tempfile.mkdtemp(prefix="recompute-"))
+        server, base = serve()
+        policy, surface = model.policy_table(), lab_surface()
+        store = Store(folder / "record.sqlite3")
+        door = Door(store, base, folder / "evidence", surface, policy)
+        objects = run.discover(door)
+        run.plan(store, door.surface, policy)
+        run.walk(store, door, policy, objects)
+        writeup.build(store, door)                           # an honest record writes up fine
+        store.close(); server.shutdown(); server.server_close()
+        return folder, base, policy, surface
+
+    def _reopen(self, folder, base, policy, surface):
+        store = Store(folder / "record.sqlite3")
+        return store, Door(store, base, folder / "evidence", surface, policy)
+
+    def _drop_all_triggers(self, folder):
+        raw = sqlite3.connect(str(folder / "record.sqlite3"))
+        for (name,) in raw.execute("SELECT name FROM sqlite_master WHERE type='trigger'").fetchall():
+            raw.execute("DROP TRIGGER %s" % name)
+        return raw
 
     def test_a_forged_verdict_in_the_status_column_is_caught(self):
         from byteproof.harness import writeup
-        from byteproof.lab.export import surface as lab_surface
-        folder = Path(tempfile.mkdtemp(prefix="forge-"))
-        server, base = serve()
+        folder, base, policy, surface = self._job()
         store = Store(folder / "record.sqlite3")
-        policy = model.policy_table()
-        door = Door(store, base, folder / "evidence", lab_surface(), policy)
-        try:
-            objects = run.discover(door)
-            run.plan(store, door.surface, policy)
-            run.walk(store, door, policy, objects)
-            writeup.build(store, door)                       # honest record writes up fine
-            target = next(c for c in store.cases() if c["status"] == "as_expected")
-            store.close()                                     # tamper as any program with the file could
-            raw = sqlite3.connect(str(folder / "record.sqlite3"))
-            for (name,) in raw.execute("SELECT name FROM sqlite_master WHERE type='trigger'").fetchall():
-                raw.execute("DROP TRIGGER %s" % name)         # drop the rules, then forge a verdict
-            raw.execute("UPDATE cases SET status='held' WHERE id=?", (target["id"],))
-            raw.commit(); raw.close()
-            store2 = Store(folder / "record.sqlite3")          # reopen (rules reinstalled, but the forged status stays)
-            door2 = Door(store2, base, folder / "evidence", lab_surface(), policy)
-            with self.assertRaises(writeup.NotSound):
-                writeup.build(store2, door2)
-            store2.close()
-        finally:
-            server.shutdown(); server.server_close()
+        target = next(c for c in store.cases() if c["status"] == "as_expected")
+        store.close()
+        raw = self._drop_all_triggers(folder)                # drop the rules, then forge a verdict
+        raw.execute("UPDATE cases SET status='held' WHERE id=?", (target["id"],))
+        raw.commit(); raw.close()
+        store, door = self._reopen(folder, base, policy, surface)   # rules reinstalled, forged status stays
+        with self.assertRaises(writeup.NotSound):
+            writeup.build(store, door)
+        store.close()
+
+    def test_a_forged_policy_in_the_case_row_is_caught(self):
+        # flip a denied-and-exposed case to a forged 'allow' so decide() would read it as benign
+        from byteproof.harness import writeup
+        folder, base, policy, surface = self._job()
+        store = Store(folder / "record.sqlite3")
+        target = next(c for c in store.cases() if c["status"] == "exposed")
+        store.close()
+        raw = self._drop_all_triggers(folder)
+        raw.execute("UPDATE cases SET policy='allow', status='as_expected' WHERE id=?", (target["id"],))
+        raw.commit(); raw.close()
+        store, door = self._reopen(folder, base, policy, surface)
+        with self.assertRaises(writeup.NotSound):            # the policy no longer matches the handout
+            writeup.build(store, door)
+        store.close()
+
+    def test_a_reopened_case_is_not_reported_as_a_result(self):
+        # a held case reopened to be looked at again keeps its old status but is no longer final
+        import re
+        from byteproof.harness import writeup
+        folder, base, policy, surface = self._job()
+        store, door = self._reopen(folder, base, policy, surface)
+        target = next(c for c in store.cases() if c["status"] == "held")
+        before = writeup.build(store, door)
+        store.reopen(target["id"], "taking another look at this one")
+        after = writeup.build(store, door)
+        store.close()
+        held = lambda t: int(re.search(r"proven to hold \| (\d+)", t).group(1))
+        self.assertEqual(held(after), held(before) - 1)      # it drops out of the proven count
+        self.assertIn("## No verdict", after)                # and is listed as having none
 
 
 class Seal(unittest.TestCase):

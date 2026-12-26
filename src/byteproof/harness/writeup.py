@@ -32,17 +32,32 @@ def build(store, door, title="Access control test"):
     if bad:
         raise NotSound("%d request(s) in the record cannot be trusted; first: %s (%s)" % (len(bad), bad[0][0], bad[0][1]))
     cases = store.cases()
-    # Do not trust the stored verdict. Re-derive each one from the sealed runs and refuse on any
-    # disagreement, so the page rests on the evidence and not on a status column a dropped trigger
-    # could have rewritten. A case still open (planned) has no verdict to check.
     read_body = lambda cap: read_capture(door.evidence / cap)
+
+    def verdict(c):
+        # A case that is not closed is not final - a genuinely untested one, or one reopened
+        # to be looked at again with its old status still on it. Either way it counts as "not
+        # tested", never as a result, whatever its status column says.
+        return c["status"] if c["closed"] else "planned"
+
+    # The trusted inputs are the handout the record was opened with (the surface and policy)
+    # and the sealed runs, never the mutable case row. For every case: its policy and its
+    # session requirement must match the handout, and its stored verdict must match what its
+    # sealed runs imply. So the page cannot rest on a status column - or a policy field - that
+    # a dropped trigger rewrote to turn an exposure into a benign "as expected".
     for c in cases:
-        if c["closed"]:
+        if door.policy.get((c["endpoint"], c["actor"], c["scope"])) != c["policy"]:
+            raise NotSound("the policy recorded for %s/%s does not match the handout" % (c["endpoint"], c["actor"]))
+        if bool(c["needs_session"]) != (c["actor"] != door.anonymous):
+            raise NotSound("the session requirement recorded for %s/%s does not match the handout" % (c["endpoint"], c["actor"]))
+        if c["closed"] and c["status"] == "planned":
+            raise NotSound("the case %s/%s is closed with no verdict" % (c["endpoint"], c["actor"]))
+        if c["status"] != "planned":
             want, _reason = decide(c, store.runs(c["id"]), read_body)
             if want != c["status"]:
                 raise NotSound("the stored verdict for %s/%s does not match its sealed runs "
                                "(record says %s, the evidence implies %s)" % (c["endpoint"], c["actor"], c["status"], want))
-    n = Counter(c["status"] for c in cases)
+    n = Counter(verdict(c) for c in cases)
     deny = [c for c in cases if c["policy"] == "deny"]
     runs = store.runs()
     endpoints = {e["name"]: e for e in door.surface["endpoints"]}
@@ -69,7 +84,7 @@ def build(store, door, title="Access control test"):
 
     exposed = defaultdict(list)
     for c in cases:
-        if c["status"] == "exposed":
+        if verdict(c) == "exposed":
             exposed[c["endpoint"]].append(c)
     out += ["## Findings", ""]
     if not exposed:
@@ -89,7 +104,7 @@ def build(store, door, title="Access control test"):
                 "The same request by `%s`, which the policy allows:" % control["actor"], "",
                 _quote(door.evidence, control["capture"]), ""]
 
-    held = Counter(c["endpoint"] for c in cases if c["status"] == "held")
+    held = Counter(c["endpoint"] for c in cases if verdict(c) == "held")
     out += ["## Refusals that were proven", "",
             "For each of these, the record holds the refusal, the same request answered for an allowed caller, and, "
             "for a signed-in caller, a session check after the refusal.", "",
@@ -97,7 +112,7 @@ def build(store, door, title="Access control test"):
     out += ["| %s %s | %d |" % (endpoints[k]["method"], endpoints[k]["template"], held[k]) for k in sorted(held)]
     out += [""]
 
-    rest = [c for c in cases if c["status"] in ("not_proven", "planned")]
+    rest = [c for c in cases if verdict(c) in ("not_proven", "planned")]
     if rest:
         out += ["## No verdict", "", "| Endpoint | Caller | Object | Why |", "|---|---|---|---|"]
         out += ["| %s | %s | %s | %s |" % (endpoints[c["endpoint"]]["template"], c["actor"], c["scope"],
