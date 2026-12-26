@@ -234,10 +234,12 @@ def _unescape(s):
 def _in(value, hay):
     """Find a control value in the attempt's searchable text. A number is matched by VALUE against the
     numeric tokens of the text, so 482137, 482137.0 and 482137.00 are one and the same, while it never
-    matches inside a longer number. A '-' straight after a word character or digit is read as a separator,
-    not a minus sign, so a value in 'ref-482137' or '2024-482137' is still found, while a real negative
-    stays distinct from its positive. A string matches as a substring, so a value embedded in a message or
-    in markup counts."""
+    matches inside a longer number. A leading '-' is a real minus only in a clear numeric context (the
+    start, whitespace, or a value delimiter like ':', ',', '[', '(', '{' or '='); anywhere else it is
+    ambiguous - a separator in a code or id, a bracket, a quote - so the token is read BOTH ways, which
+    finds a value in 'ref-482137' and a negative in 'USD-482137' alike, while a true minus keeps a
+    negative distinct from its positive. A string matches as a substring, so a value embedded in a
+    message or in markup counts."""
     if re.fullmatch(r"-?\d+(?:\.\d+)?", value):
         want = Decimal(value)
         for m in re.finditer(r"(-?)(\d+(?:\.\d+)?)", hay):
@@ -245,12 +247,15 @@ def _in(value, hay):
                 mag = Decimal(m.group(2))
             except InvalidOperation:
                 continue
-            if m.group(1):   # a '-' was consumed: a real minus only when nothing word-like precedes it
-                prev = hay[m.start() - 1] if m.start() else ""
-                signed = mag if prev.isalnum() else -mag
+            if not m.group(1):
+                signs = (mag,)
             else:
-                signed = mag
-            if signed == want:
+                prev = hay[m.start() - 1] if m.start() else ""
+                if prev == "" or prev.isspace() or prev in ":,[({=":
+                    signs = (-mag,)             # a clear numeric context: the '-' is a minus
+                else:
+                    signs = (mag, -mag)         # ambiguous: read the '-' as a separator and as a minus
+            if want in signs:
                 return True
         return False
     return value in hay

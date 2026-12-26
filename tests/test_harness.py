@@ -996,6 +996,22 @@ class ExposureIsAFact(unittest.TestCase):
         self.assertFalse(_leaks('{"delta": -482137}', '{"id": 482137}'))
         self.assertTrue(_leaks('{"delta": -482137}', '{"adjustment": -482137}'))
 
+    def test_a_hyphen_after_a_word_is_ambiguous_and_matches_either_sign(self):
+        from byteproof.harness.run import _in
+        # a '-' straight after a word-like character could be a separator OR a sign: match either reading
+        self.assertTrue(_in("-482137", "amount USD-482137 posted"))   # a negative value after a code
+        self.assertTrue(_in("482137", "amount USD-482137 posted"))    # a positive value after a code
+        for prefix in ["_", "-", ")", "]", ">", '"', "'"]:
+            self.assertTrue(_in("482137", "x" + prefix + "-482137"))   # ambiguous prefix: positive matches
+            self.assertTrue(_in("-482137", "x" + prefix + "-482137"))  # and so does the negative
+
+    def test_a_hyphen_in_a_clear_numeric_context_is_a_real_minus(self):
+        from byteproof.harness.run import _in
+        # start, whitespace, or a value delimiter: the '-' is a minus, so only the negative matches
+        for hay in ["-482137", " -482137", ":-482137", ",-482137", "[-482137", "(-482137", "{-482137", "=-482137"]:
+            self.assertTrue(_in("-482137", hay))    # the negative is found
+            self.assertFalse(_in("482137", hay))    # the positive is NOT (kept distinct)
+
 
 class WriteUp(unittest.TestCase):
     @classmethod
