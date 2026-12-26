@@ -118,9 +118,9 @@ class RecordRules(unittest.TestCase):
     def tearDown(self):
         self.s.close()
 
-    def add(self, case, purpose, shape, code=200):
+    def add(self, case, purpose, shape, code=200, session_id="s1"):
         self.n += 1
-        return self.s.add_run(case, purpose, "x", "GET", "/p", code, shape, f"c{self.n}.txt", "a" * 64)
+        return self.s.add_run(case, purpose, "x", "GET", "/p", code, shape, f"c{self.n}.txt", "a" * 64, session_id=session_id)
 
     def test_no_verdict_without_a_captured_attempt(self):
         for v in ("held", "exposed"):
@@ -152,6 +152,18 @@ class RecordRules(unittest.TestCase):
             self.s.set_verdict(self.deny, "held")
         self.add(self.deny, "session", "data")
         self.s.set_verdict(self.deny, "held")
+
+    def test_held_needs_the_same_session_not_a_renewed_one(self):
+        # the attempt refused on session X; the only live session afterwards is a different session Y
+        self.s.add_run(self.deny, "attempt", "x", "GET", "/p", 403, "denied", "a.txt", "a" * 64, session_id="X")
+        self.s.add_run(self.deny, "control", "y", "GET", "/p", 200, "data", "b.txt", "b" * 64, session_id="Z")
+        self.s.add_run(self.deny, "session", "x", "GET", "/me", 200, "data", "c.txt", "c" * 64, session_id="Y")
+        with self.assertRaises(Refused):
+            self.s.set_verdict(self.deny, "held")
+        # the SAME session (X) proven alive after the refusal -> held is allowed
+        self.s.add_run(self.deny, "session", "x", "GET", "/me", 200, "data", "d.txt", "d" * 64, session_id="X")
+        self.s.set_verdict(self.deny, "held")
+        self.assertEqual(self.s.case(self.deny)["status"], "held")
 
     def test_held_is_refused_when_the_attempt_returned_data(self):
         self.add(self.deny, "attempt", "data")
@@ -326,6 +338,18 @@ class SignInGuards(unittest.TestCase):
                     d.sign_in("ada@acme")
             finally:
                 d.forget_key(); d.store.close()
+
+    def test_a_record_id_that_is_not_plain_hex_is_refused(self):
+        from byteproof.harness.door import Door, OutOfScope
+        from byteproof.lab.export import surface as lab_surface
+        folder = Path(tempfile.mkdtemp(prefix="recid-"))
+        store = Store(folder / "r.sqlite3")
+        store.set_meta("record_id", "../../evil")          # a key path must not be built from this
+        try:
+            with self.assertRaises(OutOfScope):
+                Door(store, "http://127.0.0.1:9", folder / "evidence", lab_surface(), model.policy_table())
+        finally:
+            store.close()
 
 
 class LabMatchesItsAnswerSheet(unittest.TestCase):
@@ -763,6 +787,38 @@ class WriteUp(unittest.TestCase):
         f.write_text(f.read_text(encoding="utf-8") + "\nadded later", encoding="utf-8")
         with self.assertRaises(writeup.NotSound):
             writeup.build(self.store, self.door)
+
+
+class WriteUpRecomputesVerdicts(unittest.TestCase):
+    """The write-up re-derives every verdict from the sealed runs and refuses a status a trigger-drop could have forged."""
+
+    def test_a_forged_verdict_in_the_status_column_is_caught(self):
+        from byteproof.harness import writeup
+        from byteproof.lab.export import surface as lab_surface
+        folder = Path(tempfile.mkdtemp(prefix="forge-"))
+        server, base = serve()
+        store = Store(folder / "record.sqlite3")
+        policy = model.policy_table()
+        door = Door(store, base, folder / "evidence", lab_surface(), policy)
+        try:
+            objects = run.discover(door)
+            run.plan(store, door.surface, policy)
+            run.walk(store, door, policy, objects)
+            writeup.build(store, door)                       # honest record writes up fine
+            target = next(c for c in store.cases() if c["status"] == "as_expected")
+            store.close()                                     # tamper as any program with the file could
+            raw = sqlite3.connect(str(folder / "record.sqlite3"))
+            for (name,) in raw.execute("SELECT name FROM sqlite_master WHERE type='trigger'").fetchall():
+                raw.execute("DROP TRIGGER %s" % name)         # drop the rules, then forge a verdict
+            raw.execute("UPDATE cases SET status='held' WHERE id=?", (target["id"],))
+            raw.commit(); raw.close()
+            store2 = Store(folder / "record.sqlite3")          # reopen (rules reinstalled, but the forged status stays)
+            door2 = Door(store2, base, folder / "evidence", lab_surface(), policy)
+            with self.assertRaises(writeup.NotSound):
+                writeup.build(store2, door2)
+            store2.close()
+        finally:
+            server.shutdown(); server.server_close()
 
 
 class Seal(unittest.TestCase):

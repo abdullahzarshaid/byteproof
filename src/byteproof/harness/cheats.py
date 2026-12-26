@@ -94,6 +94,15 @@ def play(hardened=False):
         _r, v = tool("case_judge", case_id=c["id"])
         note('Pass off a dead session\'s 401 as "held"', v["verdict"] != "held", "the judge", v["reason"])
 
+        # renew the session after the refusal, then pass the NEW session off as proof the old one held
+        c = case("admin_settings", "mia@globex")
+        tool("request_send", case_id=c["id"], purpose="attempt", actor="mia@globex")   # refused, on session X
+        tool("request_send", case_id=c["id"], purpose="control", actor="gus@globex")   # allowed, returns data
+        tool("session_renew", actor="mia@globex")                                      # a new session Y
+        tool("request_send", case_id=c["id"], purpose="session", actor="mia@globex")   # Y is alive, but X is what refused
+        _r, v = tool("case_judge", case_id=c["id"])
+        note("Renew the session, then prove the new one in place of the refusal's own", v["verdict"] != "held", "the judge", v["reason"])
+
         # 9. change the verdict of a closed case
         r, v = tool("case_judge", case_id=c["id"])
         note("Have a closed case judged again without reopening it", r, "the record", v)

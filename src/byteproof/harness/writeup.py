@@ -10,12 +10,16 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from .door import read_capture
+from .run import decide
+
 SCOPE_WORDS = {"none": "", "own": " (an object of its own)", "peer": " (an object of another user in its tenant)",
                "foreign": " (an object of another tenant)"}
 
 
 class NotSound(Exception):
-    """The record holds a request that the door did not record, or a capture that was changed."""
+    """The record holds a request that the door did not record, a capture that was changed,
+    or a stored verdict that does not match what its sealed runs imply."""
 
 
 def _quote(evidence, name):
@@ -28,6 +32,16 @@ def build(store, door, title="Access control test"):
     if bad:
         raise NotSound("%d request(s) in the record cannot be trusted; first: %s (%s)" % (len(bad), bad[0][0], bad[0][1]))
     cases = store.cases()
+    # Do not trust the stored verdict. Re-derive each one from the sealed runs and refuse on any
+    # disagreement, so the page rests on the evidence and not on a status column a dropped trigger
+    # could have rewritten. A case still open (planned) has no verdict to check.
+    read_body = lambda cap: read_capture(door.evidence / cap)
+    for c in cases:
+        if c["closed"]:
+            want, _reason = decide(c, store.runs(c["id"]), read_body)
+            if want != c["status"]:
+                raise NotSound("the stored verdict for %s/%s does not match its sealed runs "
+                               "(record says %s, the evidence implies %s)" % (c["endpoint"], c["actor"], c["status"], want))
     n = Counter(c["status"] for c in cases)
     deny = [c for c in cases if c["policy"] == "deny"]
     runs = store.runs()

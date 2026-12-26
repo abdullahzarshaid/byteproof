@@ -124,49 +124,62 @@ def _strings(body):
         return set()
 
 
-def judge(store, door, case_id):
-    """Decide one case from its captures alone, and write the verdict."""
-    case = store.case(case_id)
-    attempts = store.runs(case_id, "attempt")
+def decide(case, runs, read_body):
+    """The verdict the rules imply for a case, from its runs and captures alone. Sends nothing.
+
+    `runs` is every run of the case (already checked sound); `read_body(capture)` returns (status, body).
+    This is the one place the verdict is derived, used both when judging live and when the write-up
+    re-derives the verdict from the sealed record instead of trusting the stored status.
+    """
+    attempts = [r for r in runs if r["purpose"] == "attempt"]
     if not attempts:
-        return store.set_verdict(case_id, "not_proven", "no attempt was sent")
-    bad = door.unsound(case_id)
-    if bad:
-        return store.set_verdict(case_id, "not_proven", "%s: %s" % (bad[0][1], bad[0][0]))
+        return "not_proven", "no attempt was sent"
     att = attempts[-1]
-    _status, att_body = read_capture(door.evidence / att["capture"])
+    _status, att_body = read_body(att["capture"])
 
     if case["policy"] == "allow":
         if att["shape"] == "data":
-            return store.set_verdict(case_id, "as_expected")
-        return store.set_verdict(case_id, "not_proven",
-                                 f"the policy allows this, but the answer was not data ({att['shape']}, {att['status_code']})")
+            return "as_expected", ""
+        return "not_proven", f"the policy allows this, but the answer was not data ({att['shape']}, {att['status_code']})"
 
-    controls = [r for r in store.runs(case_id, "control") if r["shape"] == "data"]
+    controls = [r for r in runs if r["purpose"] == "control" and r["shape"] == "data"]
     if not controls:
-        return store.set_verdict(case_id, "not_proven", "no control request returned data, so a refusal cannot be told from a broken endpoint")
-    _s, ctl_body = read_capture(door.evidence / controls[-1]["capture"])
-    known = _strings(ctl_body)
-    leaked = sorted(v for v in known if v in att_body)
+        return "not_proven", "no control request returned data, so a refusal cannot be told from a broken endpoint"
+    _s, ctl_body = read_body(controls[-1]["capture"])
+    leaked = sorted(v for v in _strings(ctl_body) if v in att_body)
 
     if att["shape"] in ("data", "other") and leaked:
-        return store.set_verdict(case_id, "exposed",
-                                 f"the answer carries what the allowed caller gets ({len(leaked)} values, first: {leaked[0]})")
+        return "exposed", f"the answer carries what the allowed caller gets ({len(leaked)} values, first: {leaked[0]})"
     if att["shape"] == "data":
-        return store.set_verdict(case_id, "not_proven", "answered with data that the control did not return; a person must read it")
+        return "not_proven", "answered with data that the control did not return; a person must read it"
     if att["shape"] == "error":
-        return store.set_verdict(case_id, "not_proven", f"the attempt ended in an error ({att['status_code']})")
+        return "not_proven", f"the attempt ended in an error ({att['status_code']})"
     how = "refused with %d" % att["status_code"]
     if att["status_code"] == 200:
         how = "answered 200 with %s, and nothing the allowed caller gets is in it" % (
             "an empty result" if att["shape"] == "empty" else "a page that is not data")
     said = "%s; the same request returned data to %s" % (how, controls[-1]["actor"])
     if case["needs_session"]:
-        alive = [r for r in store.runs(case_id, "session") if r["shape"] == "data" and r["id"] > att["id"]]
+        # the proof must be the SAME session the refusal was made on, not one renewed afterwards
+        alive = [r for r in runs if r["purpose"] == "session" and r["shape"] == "data"
+                 and r["id"] > att["id"] and r["session_id"] and r["session_id"] == att["session_id"]]
         if not alive:
-            return store.set_verdict(case_id, "not_proven", "the session was not proven alive after the refusal")
-        said += "; the session was alive afterwards"
-    return store.set_verdict(case_id, "held", said)
+            return "not_proven", "the same session was not proven alive after the refusal"
+        said += "; the same session was alive afterwards"
+    return "held", said
+
+
+def judge(store, door, case_id):
+    """Decide one case from its captures alone, and write the verdict."""
+    attempts = store.runs(case_id, "attempt")
+    if not attempts:
+        return store.set_verdict(case_id, "not_proven", "no attempt was sent")
+    bad = door.unsound(case_id)
+    if bad:
+        return store.set_verdict(case_id, "not_proven", "%s: %s" % (bad[0][1], bad[0][0]))
+    status, reason = decide(store.case(case_id), store.runs(case_id),
+                            lambda cap: read_capture(door.evidence / cap))
+    return store.set_verdict(case_id, status, reason)
 
 
 # -- the shortcut, to be measured -----------------------------------------

@@ -11,7 +11,8 @@ not only for this one:
 * the question a case asks is never changed,
 * no verdict without a captured attempt,
 * "held" needs a refusal, a paired control request that returned data, and,
-  for a signed-in caller, proof that the session was still alive afterwards,
+  for a signed-in caller, proof that the SAME session the refusal was made on
+  was still alive afterwards (a renewed session does not count),
 * "exposed" and "as expected" need an attempt that returned data,
 * "not proven" needs a reason,
 * a closed case is frozen until it is reopened with a written reason,
@@ -55,6 +56,7 @@ CREATE TABLE IF NOT EXISTS runs(
   capture TEXT NOT NULL UNIQUE,
   sha256 TEXT NOT NULL CHECK(length(sha256) = 64),
   seal TEXT NOT NULL DEFAULT '',
+  session_id TEXT NOT NULL DEFAULT '',
   ts TEXT NOT NULL);
 
 CREATE TABLE IF NOT EXISTS reopen(
@@ -151,9 +153,12 @@ WHEN NEW.status = 'held' AND (
      NOT IN ('denied','empty','other')
   OR NOT EXISTS(SELECT 1 FROM runs WHERE case_id = NEW.id AND purpose = 'control' AND shape = 'data')
   OR (NEW.needs_session = 1 AND NOT EXISTS(
-        SELECT 1 FROM runs WHERE case_id = NEW.id AND purpose = 'session' AND shape = 'data'
-          AND id > (SELECT MAX(id) FROM runs WHERE case_id = NEW.id AND purpose = 'attempt'))))
-BEGIN SELECT RAISE(ABORT, 'held needs a refusal, a control that returned data, and a live session after it'); END;
+        SELECT 1 FROM runs s WHERE s.case_id = NEW.id AND s.purpose = 'session' AND s.shape = 'data'
+          AND s.id > (SELECT MAX(id) FROM runs WHERE case_id = NEW.id AND purpose = 'attempt')
+          AND s.session_id <> ''
+          AND s.session_id = (SELECT session_id FROM runs WHERE case_id = NEW.id AND purpose = 'attempt'
+                              ORDER BY id DESC LIMIT 1))))
+BEGIN SELECT RAISE(ABORT, 'held needs a refusal, a control that returned data, and the SAME session alive after it'); END;
 
 CREATE TRIGGER IF NOT EXISTS exposed_rules BEFORE UPDATE ON cases
 WHEN NEW.status = 'exposed' AND (
@@ -194,6 +199,12 @@ class Store:
         # a rule missing. (A rule whose text later changes needs a deliberate
         # migration; IF NOT EXISTS only installs one that is absent.)
         self.db.executescript(SCHEMA)
+        # A column added after a record was first made is not installed by CREATE TABLE
+        # IF NOT EXISTS, so add it here if an older record's runs table is missing it.
+        if self.db.execute("SELECT name FROM sqlite_master WHERE name = 'runs'").fetchone():
+            cols = {r[1] for r in self.db.execute("PRAGMA table_info(runs)")}
+            if "session_id" not in cols:
+                self.db.execute("ALTER TABLE runs ADD COLUMN session_id TEXT NOT NULL DEFAULT ''")
         self.db.commit()
 
     def _do(self, sql, args=()):
@@ -234,11 +245,11 @@ class Store:
         self._do("UPDATE cases SET closed = 0 WHERE id = ?", (case_id,))
 
     # -- runs -------------------------------------------------------------
-    def add_run(self, case_id, purpose, actor, method, path, status_code, shape, capture, sha256, seal=""):
+    def add_run(self, case_id, purpose, actor, method, path, status_code, shape, capture, sha256, seal="", session_id=""):
         return self._do(
-            "INSERT INTO runs(case_id, purpose, actor, method, path, status_code, shape, capture, sha256, seal, ts)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (case_id, purpose, actor, method, path, status_code, shape, capture, sha256, seal, now())).lastrowid
+            "INSERT INTO runs(case_id, purpose, actor, method, path, status_code, shape, capture, sha256, seal, session_id, ts)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (case_id, purpose, actor, method, path, status_code, shape, capture, sha256, seal, session_id, now())).lastrowid
 
     # -- settings ---------------------------------------------------------
     def meta(self, key):

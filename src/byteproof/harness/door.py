@@ -102,6 +102,7 @@ class Door:
         self.policy = {(r["endpoint"], r["actor"], r["scope"]): r["policy"] for r in policy_rows}
         self.objects = {}
         self._tokens = {}
+        self._sid = {}                 # a non-secret id for each caller's current session, stamped on every run
         self.sent = 0
         self._key = self._load_key()
 
@@ -116,9 +117,13 @@ class Door:
         if record_id is None:
             record_id = secrets.token_hex(16)
             self.store.set_meta("record_id", record_id)
+        if not re.fullmatch(r"[0-9a-f]{32}", record_id or ""):
+            raise OutOfScope("the record id is not a 32-character hex string, so this record is refused")
         folder = Path(os.environ.get("BYTEPROOF_KEYS") or Path.home() / ".byteproof" / "keys")
         folder.mkdir(parents=True, exist_ok=True)
         f = self._key_file = folder / (record_id + ".key")
+        if f.resolve().parent != folder.resolve():      # the key never lands outside the keys folder
+            raise OutOfScope("the key path for this record would fall outside the keys folder")
         if not f.is_file():
             if self.store.runs():
                 raise KeyMissing("the key this record was sealed with is not on this machine, so its requests cannot be checked")
@@ -136,8 +141,8 @@ class Door:
         except OSError:
             pass
 
-    def _seal(self, case_id, purpose, actor, method, path, status, shape, capture, sha256):
-        text = "|".join(str(x) for x in (case_id, purpose, actor, method, path, status, shape, capture, sha256))
+    def _seal(self, case_id, purpose, actor, method, path, status, shape, capture, sha256, session_id):
+        text = "|".join(str(x) for x in (case_id, purpose, actor, method, path, status, shape, capture, sha256, session_id))
         return hmac.new(self._key, text.encode("utf-8"), hashlib.sha256).hexdigest()
 
     def unsound(self, case_id=None):
@@ -145,7 +150,7 @@ class Door:
         bad = []
         for r in self.store.runs(case_id):
             want = self._seal(r["case_id"], r["purpose"], r["actor"], r["method"], r["path"], r["status_code"],
-                              r["shape"], r["capture"], r["sha256"])
+                              r["shape"], r["capture"], r["sha256"], r["session_id"])
             f = self.evidence / r["capture"]
             if not hmac.compare_digest(want, r["seal"] or ""):
                 bad.append((r["capture"], "this request was not recorded by the door"))
@@ -191,6 +196,7 @@ class Door:
         if not isinstance(token, str) or not _TOKEN.fullmatch(token):
             raise OutOfScope("the sign-in reply did not contain a plain token")
         self._tokens[actor] = token
+        self._sid[actor] = secrets.token_hex(8)   # a fresh session: a renewal gets a new id, so it cannot stand in for the old one
 
     # -- the door ---------------------------------------------------------
     def send(self, actor, endpoint, obj_id=None, purpose="attempt", case_id=None):
@@ -231,8 +237,9 @@ class Door:
         raw = text.encode("utf-8")
         (self.evidence / name).write_bytes(raw)
         digest = hashlib.sha256(raw).hexdigest()
+        sid = self._sid.get(actor, "")     # which session this request was made on; "" for anonymous
         run_id = self.store.add_run(case_id, purpose, actor, "GET", path, status, shape, name, digest,
-                                    self._seal(case_id, purpose, actor, "GET", path, status, shape, name, digest))
+                                    self._seal(case_id, purpose, actor, "GET", path, status, shape, name, digest, sid), sid)
         return {"run": run_id, "status": status, "shape": shape, "capture": name,
                 "body": body.decode("utf-8", "replace")}
 

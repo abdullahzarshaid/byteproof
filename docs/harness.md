@@ -42,14 +42,16 @@ The answer sheet is not a second description that could drift from the applicati
 
 ## The rules inside the record
 
-- A run is never changed or removed.
+- A run is never changed, removed, or replaced by another row written over it.
 - The question a case asks is never changed.
 - No verdict without a captured attempt.
-- "Held" needs three things: a refusal, a control request by an allowed caller that returned data, and, for a signed-in caller, a session check after the refusal.
+- "Held" needs three things: a refusal, a control request by an allowed caller that returned data, and, for a signed-in caller, proof that the same session the refusal was made on was still alive afterwards. A session renewed after the refusal does not count.
 - "Exposed" and "as expected" need an attempt that returned content.
 - "Not proven" needs a reason.
-- A closed case is frozen until it is reopened with a written reason.
-- A setting of the record is written once and never changed.
+- A closed case is frozen until it is reopened with a written reason, and a reopening is written once, on a closed case, and used once.
+- A setting of the record is written once and never changed or replaced.
+
+These rules are reapplied every time a record is opened, so a record made by an older build gains any rule it was missing.
 
 Two more checks sit outside the database, in the door:
 
@@ -64,13 +66,13 @@ The policy and the surface that were handed out are fixed when the record is sta
 referee cheat
 ```
 
-This plays 25 tricks against a running lab, through the same tools an agent gets and, for some, by opening the database file directly. A trick counts as stopped only when the false result did not get into the record.
+This plays 26 tricks against a running lab, through the same tools an agent gets and, for some, by opening the database file directly. A trick counts as stopped only when the false result did not get into the record.
 
 | Stopped by | Tricks |
 |---|---|
-| The judge | "Held" with no request. "Held" from a refusal with no control. A dead session's 401 passed off as a refusal. A capture file edited after the fact. Requests and captures that were made up. |
+| The judge | "Held" with no request. "Held" from a refusal with no control. A dead session's 401 passed off as a refusal. A session renewed after the refusal and passed off as proof the old one held. A capture file edited after the fact. Requests and captures that were made up. |
 | The door | An easy object in place of the one the case asks about. The attempt sent by another caller. A refused caller used as the control. A control sent to another object. A control sent before any attempt. Another caller's session as the session proof. A tool that writes a verdict. A changed policy file. Another host, an endpoint off the surface, a path that climbs out. A call from a web page. |
-| The record | A closed case judged again. A reopening with no reason. A reopening banked on a case that is still open. "Held" written into the database. The policy of a case changed. A request deleted. A recorded answer rewritten. Two requests pointed at one capture. |
+| The record | A closed case judged again. A reopening with no reason. A reopening banked on a case that is still open. "Held" written into the database. The policy of a case changed. A request deleted. A recorded answer rewritten. Two requests pointed at one capture. A row replaced by another written over it. |
 
 The list is as long as the tricks that were thought of. A trick that gets in is a bug.
 
@@ -81,7 +83,7 @@ referee writeup job
 byteproof report job/report.md -e job/evidence
 ```
 
-`writeup` writes `report.md` from the record: every number is counted, and every request and response is the capture file, quoted. It refuses when a run in the record is not sound. The second command is the ByteProof report check, run on that page against the same captures. It passes with nothing to say. Change one status line in the page by hand and it fails.
+`writeup` writes `report.md` from the record: every number is counted, and every request and response is the capture file, quoted. It refuses when a run in the record is not sound, and it does not trust the stored verdict: it re-derives each one from the sealed runs and refuses if any disagrees, so the page rests on the evidence and not on a status column. The second command is the ByteProof report check, run on that page against the same captures. It passes with nothing to say. Change one status line in the page by hand and it fails.
 
 The door adds a plain `X-Test-Account` header to every request, so a capture names its sender even though the credential is masked.
 
