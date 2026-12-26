@@ -174,6 +174,24 @@ class RecordRules(unittest.TestCase):
         with self.assertRaises(Refused):
             self.s.set_verdict(self.deny, "held")
 
+    def test_reopening_a_held_case_is_not_blocked_by_a_later_stricter_rule(self):
+        # a case validly held under today's rules, then a future build tightens held_rules so the stored
+        # record would no longer qualify. Reopening it (to re-judge) must still be allowed - the verdict
+        # rules gate WRITING a verdict, not reopening one.
+        self.s.add_run(self.deny, "attempt", "x", "GET", "/p", 403, "denied", "a.txt", "a" * 64, session_id="s1")
+        self.s.add_run(self.deny, "control", "y", "GET", "/p", 200, "data", "c.txt", "c" * 64, session_id="s1")
+        self.s.add_run(self.deny, "session", "x", "GET", "/me", 200, "data", "s.txt", "e" * 64, session_id="s1")
+        self.s.set_verdict(self.deny, "held")
+        self.s.db.executescript(
+            "DROP TRIGGER IF EXISTS held_rules;"
+            "CREATE TRIGGER held_rules BEFORE UPDATE ON cases "
+            "WHEN NEW.status = 'held' AND NOT (OLD.closed = 1 AND NEW.closed = 0 AND NEW.status = OLD.status) "
+            "BEGIN SELECT RAISE(ABORT, 'no case may be held under the new rule'); END;")
+        self.s.db.commit()
+        self.s.reopen(self.deny, "re-judging under the tightened rule")   # exempt: pure reopen
+        self.assertFalse(self.s.case(self.deny)["closed"])
+        self.assertEqual(self.s.case(self.deny)["status"], "held")
+
     def test_held_needs_the_same_session_not_a_renewed_one(self):
         # the attempt refused on session X; the only live session afterwards is a different session Y
         self.s.add_run(self.deny, "attempt", "x", "GET", "/p", 403, "denied", "a.txt", "a" * 64, session_id="X")
@@ -834,6 +852,39 @@ class ExposureIsAFact(unittest.TestCase):
         body = {"o.txt": (200, "redirecting"), "d.txt": (401, "no"), "c.txt": (200, '{"v":"DATA12"}')}
         status, _why = decide(case, runs, lambda cap: body[cap])
         self.assertEqual(status, "not_proven")
+
+    def test_an_error_attempt_is_unresolved_never_held(self):
+        from byteproof.harness.run import decide
+        case = {"policy": "deny", "endpoint": "e", "actor": "m", "id": 1, "needs_session": 0}
+        runs = [
+            {"purpose": "attempt", "shape": "error", "actor": "m", "path": "/p", "capture": "e.txt", "status_code": 500},
+            {"purpose": "control", "shape": "data", "actor": "ad", "path": "/p", "capture": "c.txt", "status_code": 200},
+        ]
+        body = {"e.txt": (500, "internal error"), "c.txt": (200, '{"v":"PRIVATE9"}')}
+        status, _why = decide(case, runs, lambda cap: body[cap])
+        self.assertEqual(status, "not_proven")      # the server misbehaved; a person reads it, not 'held'
+
+    def test_a_leak_in_an_error_body_is_exposed(self):
+        from byteproof.harness.run import decide
+        case = {"policy": "deny", "endpoint": "e", "actor": "m", "id": 1, "needs_session": 0}
+        runs = [
+            {"purpose": "attempt", "shape": "error", "actor": "m", "path": "/p", "capture": "e.txt", "status_code": 500},
+            {"purpose": "control", "shape": "data", "actor": "ad", "path": "/p", "capture": "c.txt", "status_code": 200},
+        ]
+        body = {"e.txt": (500, '{"trace": "dump: PRIVATE9 ..."}'), "c.txt": (200, '{"v": "PRIVATE9"}')}
+        status, _why = decide(case, runs, lambda cap: body[cap])
+        self.assertEqual(status, "exposed")         # a 500 can dump the resource too
+
+    def test_a_long_number_and_an_identical_body_are_leaks(self):
+        from byteproof.harness.run import _comparable, _leaks
+        self.assertIn("4821377", _comparable('{"balance": 4821377}'))       # a long number is distinctive
+        self.assertTrue(_leaks('{"balance": 4821377}', '{"balance": 4821377}'))
+        self.assertTrue(_leaks('{"a": "x", "b": "y"}', '{"a": "x", "b": "y"}'))   # identical short-field body
+
+    def test_short_and_trivial_shared_values_are_not_a_leak(self):
+        from byteproof.harness.run import _comparable, _leaks
+        self.assertEqual(_comparable('{"status": "ok", "page": 1, "active": true, "x": null}'), set())
+        self.assertEqual(_leaks('{"status": "ok", "page": 1}', '{"status": "ok", "page": 2}'), [])
 
 
 class WriteUp(unittest.TestCase):

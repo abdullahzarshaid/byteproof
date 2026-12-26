@@ -117,11 +117,49 @@ def walk(store, door, policy_rows, objects):
 
 
 # -- judge ----------------------------------------------------------------
-def _strings(body):
+def _comparable(body):
+    """The distinctive leaf values of a JSON body: strings of six or more characters, and numbers whose
+    text is six or more characters - an account number, a balance, a long id. Small numbers, flags, nulls
+    and short strings are left out, because two unrelated bodies carry those by chance and would read as a
+    leak that is not one."""
     try:
-        return {v for v in leaves(json.loads(body)) if isinstance(v, str) and len(v) >= 6}
+        vals = list(leaves(json.loads(body)))
     except ValueError:
         return set()
+    out = set()
+    for v in vals:
+        if isinstance(v, bool) or v is None:
+            continue
+        if isinstance(v, str):
+            if len(v) >= 6:
+                out.add(v)
+        else:  # int or float
+            s = json.dumps(v)
+            if len(s) >= 6:
+                out.add(s)
+    return out
+
+
+def _same_resource(att_body, ctl_body):
+    """True when the attempt returned the very same resource the control did - the same JSON, and not an
+    empty or null one. This catches a resource made only of short or numeric fields, which the distinctive
+    -value test alone would miss."""
+    try:
+        a, b = json.loads(att_body), json.loads(ctl_body)
+    except ValueError:
+        return False
+    return a == b and b not in (None, "", [], {})
+
+
+def _leaks(att_body, ctl_body):
+    """What of the control's resource the attempt carried: the distinctive values of it found in the
+    attempt, or a note that the whole resource is the same. Empty when nothing shows the resource crossed."""
+    found = sorted(v for v in _comparable(ctl_body) if v in att_body)
+    if found:
+        return found
+    if _same_resource(att_body, ctl_body):
+        return ["the same resource the allowed caller received"]
+    return []
 
 
 def decide(case, runs, read_body):
@@ -148,22 +186,26 @@ def decide(case, runs, read_body):
     if att is not None:
         _s, ctl_body = read_body(ctl["capture"])
         _s2, att_body = read_body(att["capture"])
-        leaked = sorted(v for v in _strings(ctl_body) if v in att_body)
+        leaked = _leaks(att_body, ctl_body)
         return "exposed", f"the answer carries what the allowed caller gets ({len(leaked)} values, first: {leaked[0]})"
 
-    # No confirmed leak. Before 'held', every attempt must be a clean refusal. A denied caller that was
-    # still answered - with data, or with an 'other' response on an object no allowed caller was tried
-    # against - is unresolved; a person must read it, and it is never passed off as 'held'. (An 'other'
-    # response on an object an allowed caller DID return data for, that did not carry that data, is a
-    # refusal that does not look like one, which is held.)
-    ctl_paths = {r["path"] for r in runs if r["purpose"] == "control" and r["shape"] == "data"}
-    if any(a["shape"] == "data" or (a["shape"] == "other" and a["path"] not in ctl_paths) for a in attempts):
-        return "not_proven", "a denied caller was answered and no allowed caller was tried for the same object; a person must read it"
+    # No confirmed leak. Before 'held', every attempt must be a clean refusal that was really tested:
+    #  - a denied caller answered with data is unresolved;
+    #  - an attempt that ended in an error is unresolved (the server misbehaved; an error body is not a
+    #    refusal, and it was already checked above for a leak);
+    #  - an 'other' (non-data) answer counts as a refusal only where an allowed caller returned a
+    #    COMPARABLE resource for the SAME object (one with distinctive values to test against), so the
+    #    'other' answer was actually shown not to carry it; otherwise there was nothing to compare.
+    # Anything else a person reads; it is never passed off as 'held'.
+    comparable = set()
+    for c in [r for r in runs if r["purpose"] == "control" and r["shape"] == "data"]:
+        _s, cb = read_body(c["capture"])
+        if _comparable(cb):
+            comparable.add(c["path"])
+    if any(a["shape"] in ("data", "error") or (a["shape"] == "other" and a["path"] not in comparable) for a in attempts):
+        return "not_proven", "a denied caller was answered, or an attempt could not be compared against an allowed caller for the same object; a person must read it"
 
     att = attempts[-1]
-    if att["shape"] == "error":
-        return "not_proven", f"the attempt ended in an error ({att['status_code']})"
-
     # Every attempt was refused. 'held' needs an allowed caller who got data for the SAME object (so a
     # refusal is told apart from a broken endpoint) and, for a signed-in caller, the same session alive after.
     controls = [r for r in runs if r["purpose"] == "control" and r["shape"] == "data" and r["path"] == att["path"]]
@@ -187,21 +229,21 @@ def decide(case, runs, read_body):
 def exposing_attempt(case, runs, read_body):
     """The first attempt of a deny case that was answered with the resource, and its control, or (None, None).
 
-    `decide` judges from the LAST attempt, because that is what a live verdict is set on. The write-up
-    needs more: an exposure is a fact about the application - the server DID answer a refused caller once -
-    and neither a later refused attempt nor a later mismatched control unmakes it. So this scans EVERY
-    attempt, and pairs each only with a control for the SAME object (same path), so a control sent against
-    a different object cannot be passed off as "the allowed caller got nothing". It is the write-up's
-    authority on exposure, which an agent that can reopen a case and send more requests must not be able
-    to bury.
+    An exposure is a fact about the application - the server DID answer a refused caller with the resource
+    once - and neither a later refused attempt nor a later mismatched control unmakes it. So this scans
+    EVERY attempt that carried a body back (data, an 'other' page, or an error body - a 500 can dump the
+    resource too), and pairs each only with a control for the SAME object (same path), so a control sent
+    against a different object cannot be passed off as "the allowed caller got nothing". It is the one
+    authority on exposure, used by the live judge and the write-up alike, which an agent that can reopen a
+    case and send more requests must not be able to bury.
     """
     if case["policy"] != "deny":
         return None, None
-    for att in [r for r in runs if r["purpose"] == "attempt" and r["shape"] in ("data", "other")]:
+    for att in [r for r in runs if r["purpose"] == "attempt" and r["shape"] in ("data", "other", "error")]:
         _st, att_body = read_body(att["capture"])
         for ctl in [r for r in runs if r["purpose"] == "control" and r["shape"] == "data" and r["path"] == att["path"]]:
             _s, ctl_body = read_body(ctl["capture"])
-            if any(v in att_body for v in _strings(ctl_body)):
+            if _leaks(att_body, ctl_body):
                 return att, ctl
     return None, None
 

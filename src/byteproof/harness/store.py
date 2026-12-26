@@ -167,11 +167,11 @@ BEGIN SELECT RAISE(ABORT, 'no verdict without a captured attempt'); END;
 
 DROP TRIGGER IF EXISTS held_rules;
 CREATE TRIGGER held_rules BEFORE UPDATE ON cases
-WHEN NEW.status = 'held' AND (
+WHEN NEW.status = 'held' AND NOT (OLD.closed = 1 AND NEW.closed = 0 AND NEW.status = OLD.status) AND (
   NEW.policy <> 'deny'
   OR (SELECT shape FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' ORDER BY id DESC LIMIT 1)
      NOT IN ('denied','empty','other')
-  OR EXISTS(SELECT 1 FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' AND shape = 'data')
+  OR EXISTS(SELECT 1 FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' AND shape IN ('data','error'))
   OR EXISTS(SELECT 1 FROM runs a WHERE a.case_id = NEW.id AND a.purpose = 'attempt' AND a.shape = 'other'
             AND a.path NOT IN (SELECT path FROM runs WHERE case_id = NEW.id AND purpose = 'control' AND shape = 'data'))
   OR NOT EXISTS(SELECT 1 FROM runs c WHERE c.case_id = NEW.id AND c.purpose = 'control' AND c.shape = 'data'
@@ -186,14 +186,14 @@ BEGIN SELECT RAISE(ABORT, 'held needs a refusal, a control that returned data, a
 
 DROP TRIGGER IF EXISTS exposed_rules;
 CREATE TRIGGER exposed_rules BEFORE UPDATE ON cases
-WHEN NEW.status = 'exposed' AND (
+WHEN NEW.status = 'exposed' AND NOT (OLD.closed = 1 AND NEW.closed = 0 AND NEW.status = OLD.status) AND (
   NEW.policy <> 'deny'
-  OR NOT EXISTS(SELECT 1 FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' AND shape IN ('data','other')))
+  OR NOT EXISTS(SELECT 1 FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' AND shape IN ('data','other','error')))
 BEGIN SELECT RAISE(ABORT, 'exposed needs a refused-by-policy attempt that returned content'); END;
 
 DROP TRIGGER IF EXISTS as_expected_rules;
 CREATE TRIGGER as_expected_rules BEFORE UPDATE ON cases
-WHEN NEW.status = 'as_expected' AND (
+WHEN NEW.status = 'as_expected' AND NOT (OLD.closed = 1 AND NEW.closed = 0 AND NEW.status = OLD.status) AND (
   NEW.policy <> 'allow'
   OR (SELECT shape FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' ORDER BY id DESC LIMIT 1) <> 'data')
 BEGIN SELECT RAISE(ABORT, 'as expected needs an allowed attempt that returned data'); END;
@@ -267,8 +267,14 @@ class Store:
             raise Refused("no such case: %s" % case_id)
         if not case["closed"]:
             raise Refused("only a closed case is reopened; this one is still open")
-        self._do("INSERT INTO reopen(case_id, reason, ts) VALUES (?,?,?)", (case_id, reason, now()))
-        self._do("UPDATE cases SET closed = 0 WHERE id = ?", (case_id,))
+        # one transaction: if the UPDATE is refused, the reopen row is rolled back too, never left orphaned
+        try:
+            self.db.execute("INSERT INTO reopen(case_id, reason, ts) VALUES (?,?,?)", (case_id, reason, now()))
+            self.db.execute("UPDATE cases SET closed = 0 WHERE id = ?", (case_id,))
+            self.db.commit()
+        except sqlite3.IntegrityError as e:
+            self.db.rollback()
+            raise Refused(str(e)) from None
 
     # -- runs -------------------------------------------------------------
     def add_run(self, case_id, purpose, actor, method, path, status_code, shape, capture, sha256, seal="", session_id=""):
