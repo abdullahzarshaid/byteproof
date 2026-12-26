@@ -923,6 +923,47 @@ class ExposureIsAFact(unittest.TestCase):
         self.assertFalse(_leaks('{"ref": 99914821379}', '{"balance": 482137}'))
         self.assertTrue(_leaks('{"balance": 482137}', '{"balance": 482137}'))
 
+    def test_a_number_matches_at_a_sentence_end_after_an_ellipsis_or_with_trailing_zeros(self):
+        from byteproof.harness.run import _leaks
+        ctl = '{"balance": 482137}'
+        self.assertTrue(_leaks('{"m": "your balance is 482137."}', ctl))     # ends a sentence
+        self.assertTrue(_leaks('{"m": "...482137 remains"}', ctl))           # follows an ellipsis
+        self.assertTrue(_leaks('{"m": "paid 482137.00 today"}', ctl))        # written with .00
+        self.assertFalse(_leaks('{"m": "rate 482137.5 now"}', ctl))          # a different, real fraction
+
+    def test_an_other_answer_is_unresolved_when_the_control_has_only_the_caller_s_id(self):
+        from byteproof.harness.run import decide
+        case = {"policy": "deny", "endpoint": "e", "actor": "m", "id": 1, "needs_session": 0}
+        runs = [
+            {"purpose": "attempt", "shape": "other", "actor": "m", "path": "/doc/REF-889900", "capture": "a.txt", "status_code": 200},
+            {"purpose": "control", "shape": "data", "actor": "ad", "path": "/doc/REF-889900", "capture": "c.txt", "status_code": 200},
+        ]
+        # the control's only distinctive value is the id the caller supplied: nothing of its own to test
+        # the HTML 'other' answer against, so it cannot be shown to be a clean refusal
+        body = {"a.txt": (200, "<html><body>Sign in to continue</body></html>"),
+                "c.txt": (200, '{"id": "REF-889900"}')}
+        status, _why = decide(case, runs, lambda cap: body[cap])
+        self.assertEqual(status, "not_proven")
+
+    def test_a_deeply_nested_answer_does_not_crash_and_is_unresolved(self):
+        from byteproof.harness.run import decide, _comparable, _searchable
+        deep = "[" * 5000 + "]" * 5000      # nested far past any safe parse depth
+        self.assertEqual(_comparable(deep), set())   # must not raise RecursionError
+        _searchable(deep)                            # must not raise
+        case = {"policy": "deny", "endpoint": "e", "actor": "m", "id": 1, "needs_session": 0}
+        runs = [
+            {"purpose": "attempt", "shape": "denied", "actor": "m", "path": "/p", "capture": "a.txt", "status_code": 403},
+            {"purpose": "control", "shape": "data", "actor": "ad", "path": "/p", "capture": "c.txt", "status_code": 200},
+        ]
+        body = {"a.txt": (403, deep), "c.txt": (200, '{"v": "PRIVATE9"}')}
+        status, _why = decide(case, runs, lambda cap: body[cap])
+        self.assertEqual(status, "not_proven")       # unreadable -> a person reads it, never clean
+
+    def test_a_percent_encoded_value_is_caught_after_decoding(self):
+        from byteproof.harness.run import _leaks
+        # the value is hidden by percent-encoding in the attempt; only decoding reveals it
+        self.assertTrue(_leaks('{"x": "caf%C3%A9-lounge-77"}', '{"name": "caf\u00e9-lounge-77"}'))
+
 
 class WriteUp(unittest.TestCase):
     @classmethod

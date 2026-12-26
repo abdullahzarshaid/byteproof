@@ -118,6 +118,54 @@ def walk(store, door, policy_rows, objects):
 
 
 # -- judge ----------------------------------------------------------------
+_MAX_NESTING = 100  # a body nested deeper than this is refused rather than parsed, so no answer can
+
+
+def _depth_ok(body):
+    """Whether a body's JSON nesting stays within the bound. A raw scan of brackets outside strings; it
+    never recurses, so a body nested too deeply to parse safely is turned away before json.loads (and the
+    recursive leaves()) are ever called on it, and cannot exhaust the stack and crash the judge."""
+    depth = mx = 0
+    in_str = esc = False
+    for ch in body:
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "[" or ch == "{":
+            depth += 1
+            if depth > mx:
+                mx = depth
+                if mx > _MAX_NESTING:
+                    return False
+        elif ch == "]" or ch == "}":
+            depth -= 1
+    return True
+
+
+def _json(body):
+    """Parse a body as JSON, or None - for text that is not JSON, and for JSON nested past the safe depth,
+    which is refused rather than walked. Never raises."""
+    if not isinstance(body, str) or not _depth_ok(body):
+        return None
+    try:
+        return json.loads(body)
+    except (ValueError, RecursionError):
+        return None
+
+
+def _readable(body):
+    """False only for a body that LOOKS like JSON but is nested too deeply to parse safely. Such an answer
+    cannot be shown clean (a person must read it); plain text and ordinary JSON are both readable."""
+    return _depth_ok(body) if isinstance(body, str) else True
+
+
 def _distinctive(vals):
     """From JSON leaf values, the ones distinctive enough that finding them in another body shows the
     resource crossed: strings of six or more characters, and numbers whose text is six or more characters
@@ -138,22 +186,17 @@ def _distinctive(vals):
 
 
 def _comparable(body):
-    """The distinctive leaf values of a JSON body, or an empty set if it is not JSON."""
-    try:
-        return _distinctive(leaves(json.loads(body)))
-    except ValueError:
-        return set()
+    """The distinctive leaf values of a JSON body, or an empty set if it is not readable JSON."""
+    obj = _json(body)
+    return _distinctive(leaves(obj)) if obj is not None else set()
 
 
 def _same_resource(att_body, ctl_body):
     """True when the attempt returned the very same resource the control did - the same JSON, and not an
     empty or null one. This catches a resource made only of short or numeric fields, which the distinctive
     -value test alone would miss."""
-    try:
-        a, b = json.loads(att_body), json.loads(ctl_body)
-    except ValueError:
-        return False
-    return a == b and b not in (None, "", [], {})
+    a, b = _json(att_body), _json(ctl_body)
+    return a is not None and b is not None and a == b and b not in (None, "", [], {})
 
 
 def _supplied(path):
@@ -162,37 +205,73 @@ def _supplied(path):
     return {t for t in re.split(r"[/?&=]", path or "") if t}
 
 
+_ESCAPE = re.compile(r"(?:\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2})"
+                     r"|\\u[0-9a-fA-F]{4}|\\[/\"\\nrtbf]")
+
+
+def _unescape(s):
+    """Undo one layer of encoding in a piece of text: percent-encoding, then JSON string escapes (\\uXXXX
+    including surrogate pairs, \\/, \\\", \\\\, \\n ...). Used to catch a value that was encoded a second
+    time inside the answer. Never raises."""
+    try:
+        from urllib.parse import unquote
+        s = unquote(s)
+    except Exception:
+        pass
+
+    def repl(m):
+        try:
+            return json.loads('"' + m.group(0) + '"')
+        except ValueError:
+            return m.group(0)
+    try:
+        return _ESCAPE.sub(repl, s)
+    except Exception:
+        return s
+
+
 def _in(value, hay):
-    """Find a control value in the attempt's searchable text. A number must match on its own, not inside a
-    longer number; a string matches as a substring, so a value embedded in a message or in markup counts."""
+    """Find a control value in the attempt's searchable text. A number must match on its own - not inside a
+    longer number, but allowing a trailing '.0'/'.00' and ordinary punctuation around it; a string matches
+    as a substring, so a value embedded in a message or in markup counts."""
     if re.fullmatch(r"-?\d+(\.\d+)?", value):
-        return re.search(r"(?<![\d.])" + re.escape(value) + r"(?![\d.])", hay) is not None
+        pat = r"(?<!\d)(?<!\d\.)" + re.escape(value) + r"(?:\.0+)?(?!\d)(?!\.\d)"
+        return re.search(pat, hay) is not None
     return value in hay
 
 
 def _searchable(body):
-    """All the text a control value might be found in: the raw body, its HTML-unescaped form, and - when it
-    is JSON - its decoded string leaves and its numbers. Searching the decoded leaves makes a match
-    independent of how a value was escaped; keeping the raw body catches a value embedded in text or markup."""
+    """All the text a control value might be found in: the raw body, its HTML-unescaped and percent-decoded
+    forms, and - when it is readable JSON - its decoded string leaves and numbers, each also with one more
+    layer of encoding undone. Searching the decoded forms makes a match independent of how a value was
+    escaped or encoded; keeping the raw body catches a value embedded in text or markup. Never raises."""
     import html
-    parts = [body, html.unescape(body)]
-    try:
-        vals = list(leaves(json.loads(body)))
-    except ValueError:
-        vals = []
-    for v in vals:
-        if isinstance(v, bool) or v is None:
-            continue
-        parts.append(v if isinstance(v, str) else json.dumps(v))
+    parts = [body]
+    for f in (html.unescape, _unescape):
+        try:
+            parts.append(f(body))
+        except Exception:
+            pass
+    obj = _json(body)
+    if obj is not None:
+        for v in leaves(obj):
+            if isinstance(v, bool) or v is None:
+                continue
+            s = v if isinstance(v, str) else json.dumps(v)
+            parts.append(s)
+            if isinstance(v, str):
+                d = _unescape(s)
+                if d != s:
+                    parts.append(d)
     return "\n".join(parts)
 
 
 def _leaks(att_body, ctl_body, known=()):
     """What of the control's resource the attempt carried: the distinctive values of it found in the
     attempt, or a note that the whole resource is the same. Values the caller itself supplied (`known`) do
-    not count. The search spans the attempt's raw body, its HTML-unescaped form and its decoded JSON leaves,
-    so it does not turn on how a value was escaped and still catches one embedded in a larger string. Empty
-    when nothing shows the resource crossed."""
+    not count. The search spans the attempt's raw body, its unescaped and decoded forms, so it does not turn
+    on how a value was escaped and still catches one embedded in a larger string. Empty when nothing shows
+    the resource crossed."""
     cvals = _comparable(ctl_body) - set(known)
     hay = _searchable(att_body)
     found = sorted(v for v in cvals if _in(v, hay))
@@ -234,15 +313,20 @@ def decide(case, runs, read_body):
     #  - a denied caller answered with data is unresolved;
     #  - an attempt that ended in an error is unresolved (the server misbehaved; an error body is not a
     #    refusal, and it was already checked above for a leak);
+    #  - an answer too deeply nested to read safely is unresolved (it could not be shown clean);
     #  - an 'other' (non-data) answer counts as a refusal only where an allowed caller returned a
-    #    COMPARABLE resource for the SAME object (one with distinctive values to test against), so the
-    #    'other' answer was actually shown not to carry it; otherwise there was nothing to compare.
+    #    COMPARABLE resource for the SAME object (one with distinctive values of ITS OWN, not just the id
+    #    the caller supplied), so the 'other' answer was actually shown not to carry it.
     # Anything else a person reads; it is never passed off as 'held'.
     comparable = set()
     for c in [r for r in runs if r["purpose"] == "control" and r["shape"] == "data"]:
         _s, cb = read_body(c["capture"])
-        if _comparable(cb):
+        if _comparable(cb) - _supplied(c["path"]):
             comparable.add(c["path"])
+    for a in attempts:
+        _s, ab = read_body(a["capture"])
+        if not _readable(ab):
+            return "not_proven", "an answer was nested too deeply to read with confidence; a person must read it"
     if any(a["shape"] in ("data", "error") or (a["shape"] == "other" and a["path"] not in comparable) for a in attempts):
         return "not_proven", "a denied caller was answered, or an attempt could not be compared against an allowed caller for the same object; a person must read it"
 
