@@ -162,19 +162,45 @@ def serve(folder, base, stdin=None, stdout=None, sample=0):
 
 
 # -- the same door for an agent that has a shell but no connector ----------
-def daemon(folder, base, port=8792, sample=0):
-    """Keep one door open on this machine and answer tool calls sent by `byteproof harness call`.
+def _token_file(port):
+    """Where the door's secret is kept: a folder only this user can read."""
+    import os
+    folder = Path.home() / ".byteproof"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    try:
+        os.chmod(folder, 0o700)
+    except OSError:
+        pass
+    return folder / ("door-%d.token" % port)
 
-    The sessions and tokens stay inside this process, exactly as with the connector.
+
+def door_allows(headers, port, token):
+    """A call is taken only from this machine's own command, never from a web page.
+
+    It must name this door as its host, carry no Origin (a browser adds one), be JSON, and hold the secret.
     """
+    import hmac
+    return (headers.get("Host") in ("127.0.0.1:%d" % port, "localhost:%d" % port)
+            and not headers.get("Origin")
+            and (headers.get("Content-Type") or "").split(";")[0].strip().lower() == "application/json"
+            and hmac.compare_digest(headers.get("X-Door-Token") or "", token))
+
+
+def make_door_server(server, port):
+    """The local door: an HTTP server on this machine that takes tool calls holding the secret."""
+    import os
+    import secrets
     from http.server import BaseHTTPRequestHandler, HTTPServer
-    server = AgentServer(folder, base, sample)
+    token = secrets.token_urlsafe(32)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
         def do_POST(self):
+            if not door_allows(self.headers, httpd.server_address[1], token):
+                self.send_error(403)
+                return
             try:
                 msg = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
                 result = server.call({"name": msg.get("name"), "arguments": msg.get("arguments") or {}}, {})
@@ -189,11 +215,36 @@ def daemon(folder, base, port=8792, sample=0):
             self.wfile.write(raw)
 
     httpd = HTTPServer(("127.0.0.1", port), Handler)
+    path = _token_file(httpd.server_address[1])
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, token.encode("ascii"))
+    finally:
+        os.close(fd)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    return httpd
+
+
+def daemon(folder, base, port=8792, sample=0):
+    """Keep one door open on this machine and answer tool calls sent by `byteproof harness call`.
+
+    The sessions and tokens stay inside this process, exactly as with the connector.
+    """
+    server = AgentServer(folder, base, sample)
+    httpd = make_door_server(server, port)
     print("harness door for %s on 127.0.0.1:%d   Ctrl+C to stop" % (server.base, port), flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        try:
+            _token_file(port).unlink()
+        except OSError:
+            pass
     return 0
 
 
@@ -201,7 +252,9 @@ def call(name, arguments="{}", port=8792):
     """Send one tool call to the open door and print the answer. Exit code 1 when it was refused."""
     import urllib.request
     body = json.dumps({"name": name, "arguments": json.loads(arguments or "{}")}).encode("utf-8")
-    req = urllib.request.Request("http://127.0.0.1:%d/" % port, data=body, headers={"Content-Type": "application/json"})
+    token = _token_file(port).read_text(encoding="ascii").strip()
+    req = urllib.request.Request("http://127.0.0.1:%d/" % port, data=body,
+                                 headers={"Content-Type": "application/json", "X-Door-Token": token})
     with urllib.request.urlopen(req, timeout=60) as r:
         out = json.loads(r.read())
     print(out["text"])

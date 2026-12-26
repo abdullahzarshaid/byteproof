@@ -326,6 +326,41 @@ class AgentDoor(unittest.TestCase):
         self.assertEqual(a, b)
         self.assertEqual((len(a), sum(r["policy"] == "deny" for r in a)), (24, 18))
 
+    def test_the_shell_door_takes_no_call_from_a_web_page(self):
+        import contextlib
+        import threading
+        import urllib.error
+        import urllib.request
+        httpd = agent.make_door_server(self.a, 0)
+        port = httpd.server_address[1]
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        token = agent._token_file(port).read_text(encoding="ascii")
+        body = json.dumps({"name": "test_status", "arguments": {}}).encode()
+
+        def post(headers):
+            req = urllib.request.Request("http://127.0.0.1:%d/" % port, data=body, headers=headers)
+            try:
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    return r.status
+            except urllib.error.HTTPError as e:
+                return e.code
+        try:
+            good = {"Content-Type": "application/json", "X-Door-Token": token}
+            self.assertEqual(post(good), 200)
+            self.assertEqual(post({"Content-Type": "application/json"}), 403)                       # no secret
+            self.assertEqual(post({**good, "X-Door-Token": "wrong"}), 403)
+            self.assertEqual(post({**good, "Origin": "http://evil.example"}), 403)                  # a browser adds this
+            self.assertEqual(post({"Content-Type": "text/plain", "X-Door-Token": token}), 403)      # a form post
+            self.assertEqual(post({**good, "Host": "evil.example"}), 403)                           # a rebound name
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(agent.call("test_status", "{}", port=port), 0)
+            self.assertIn("planned", out.getvalue())
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            agent._token_file(port).unlink()
+
     def test_it_speaks_the_protocol(self):
         lines = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
                  {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
