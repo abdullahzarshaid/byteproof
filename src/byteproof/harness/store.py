@@ -15,7 +15,9 @@ not only for this one:
 * "exposed" and "as expected" need an attempt that returned data,
 * "not proven" needs a reason,
 * a closed case is frozen until it is reopened with a written reason,
-* only a closed case is reopened, so a reopening cannot be stockpiled.
+* only a closed case is reopened, so a reopening cannot be stockpiled,
+* a reopening is append-only: once recorded, its only change is used going
+  from 0 to 1, so a spent reopening cannot be re-armed.
 """
 from __future__ import annotations
 
@@ -105,6 +107,11 @@ BEGIN SELECT RAISE(ABORT, 'a reopening is never removed'); END;
 CREATE TRIGGER reopen_only_on_closed_case BEFORE INSERT ON reopen
 WHEN (SELECT closed FROM cases WHERE id = NEW.case_id) = 0
 BEGIN SELECT RAISE(ABORT, 'only a closed case is reopened'); END;
+
+CREATE TRIGGER reopen_append_only BEFORE UPDATE ON reopen
+WHEN NOT (OLD.used = 0 AND NEW.used = 1
+  AND NEW.id = OLD.id AND NEW.case_id = OLD.case_id AND NEW.reason = OLD.reason AND NEW.ts = OLD.ts)
+BEGIN SELECT RAISE(ABORT, 'a reopening is append-only; used only goes from 0 to 1'); END;
 
 CREATE TRIGGER case_not_closed_planned BEFORE UPDATE ON cases
 WHEN NEW.closed = 1 AND NEW.status = 'planned'

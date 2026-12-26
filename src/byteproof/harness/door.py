@@ -154,9 +154,12 @@ class Door:
             conn.request(method, path, body=body, headers=headers)
             r = conn.getresponse()
             return r.status, r.reason, r.getheaders(), r.read()
-        except (OSError, http.client.HTTPException) as exc:
+        except OSError as exc:                            # an operating-system message, not the target's bytes
             raise Unreachable("the lab at %s:%d did not answer; start it with 'referee lab serve' (%s)"
-                              % (self.host, self.port, exc)) from None
+                              % (self.host, self.port, exc.strerror or type(exc).__name__)) from None
+        except http.client.HTTPException as exc:          # the reply was malformed; do not echo its bytes to the agent
+            raise Unreachable("the lab at %s:%d gave a malformed reply (%s)"
+                              % (self.host, self.port, type(exc).__name__)) from None
         finally:
             conn.close()
 

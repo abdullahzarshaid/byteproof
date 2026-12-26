@@ -195,6 +195,23 @@ class RecordRules(unittest.TestCase):
             raw.execute("INSERT INTO reopen(case_id,reason,ts) VALUES (%d,'x','t')" % self.deny)
         raw.close()
 
+    def test_a_spent_reopening_cannot_be_re_armed(self):
+        self.add(self.deny, "attempt", "denied", 403)
+        self.s.set_verdict(self.deny, "not_proven", "first pass")      # closed
+        self.s.reopen(self.deny, "look again")                          # inserts used=0, then sets used=1
+        self.add(self.deny, "attempt", "denied", 403)
+        self.s.set_verdict(self.deny, "not_proven", "second pass")      # closed again, reopening spent
+        raw = sqlite3.connect(str(self.tmp / "r.sqlite3"))
+        for sql in ("UPDATE reopen SET used = 0",                       # re-arm the free pass
+                    "UPDATE reopen SET case_id = 2",                    # move it to another case
+                    "UPDATE reopen SET reason = 'something else'",      # rewrite the reason
+                    "DELETE FROM reopen"):
+            with self.assertRaises(sqlite3.IntegrityError, msg=sql):
+                raw.execute(sql)
+        raw.close()
+        with self.assertRaises(Refused):                               # and the case stays frozen
+            self.s.set_verdict(self.deny, "not_proven", "third pass")
+
     def test_rules_hold_for_any_program_that_opens_the_file(self):
         self.add(self.deny, "attempt", "denied", 403)
         raw = sqlite3.connect(str(self.tmp / "r.sqlite3"))
