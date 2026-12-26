@@ -886,6 +886,43 @@ class ExposureIsAFact(unittest.TestCase):
         self.assertEqual(_comparable('{"status": "ok", "page": 1, "active": true, "x": null}'), set())
         self.assertEqual(_leaks('{"status": "ok", "page": 1}', '{"status": "ok", "page": 2}'), [])
 
+    def test_a_leak_in_a_denied_403_body_is_exposed(self):
+        from byteproof.harness.run import decide
+        case = {"policy": "deny", "endpoint": "e", "actor": "m", "id": 1, "needs_session": 0}
+        runs = [
+            {"purpose": "attempt", "shape": "denied", "actor": "m", "path": "/orders/55", "capture": "a.txt", "status_code": 403},
+            {"purpose": "control", "shape": "data", "actor": "ad", "path": "/orders/55", "capture": "c.txt", "status_code": 200},
+        ]
+        body = {"a.txt": (403, '{"error": "forbidden", "leaked": "SECRET-CARD-9911"}'),
+                "c.txt": (200, '{"card": "SECRET-CARD-9911"}')}
+        status, _why = decide(case, runs, lambda cap: body[cap])
+        self.assertEqual(status, "exposed")     # a 403 that still carries the resource is a leak
+
+    def test_the_object_id_the_caller_supplied_is_not_proof_of_a_leak(self):
+        from byteproof.harness.run import decide
+        case = {"policy": "deny", "endpoint": "e", "actor": "m", "id": 1, "needs_session": 0}
+        runs = [
+            {"purpose": "attempt", "shape": "denied", "actor": "m", "path": "/orders/ACCT-778899", "capture": "a.txt", "status_code": 403},
+            {"purpose": "control", "shape": "data", "actor": "ad", "path": "/orders/ACCT-778899", "capture": "c.txt", "status_code": 200},
+        ]
+        # the 403 echoes only the id the caller put in the URL; the resource (the balance) is not in it.
+        # Without excluding the caller-supplied id, that shared value would read as a false 'exposed'.
+        body = {"a.txt": (403, '{"error": "forbidden for ACCT-778899"}'),
+                "c.txt": (200, '{"id": "ACCT-778899", "balance": "4821377"}')}
+        status, _why = decide(case, runs, lambda cap: body[cap])
+        self.assertEqual(status, "held")
+
+    def test_a_value_is_matched_whichever_way_it_is_escaped(self):
+        from byteproof.harness.run import _leaks
+        ctl = '{"name": "caf\\u00e9-lounge-77"}'                 # JSON-escaped; decodes to the accented form
+        att = '{"note": "see caf\u00e9-lounge-77 in the report"}'  # the literal accented form, value embedded
+        self.assertTrue(_leaks(att, ctl))
+
+    def test_a_number_does_not_match_inside_a_longer_number(self):
+        from byteproof.harness.run import _leaks
+        self.assertFalse(_leaks('{"ref": 99914821379}', '{"balance": 482137}'))
+        self.assertTrue(_leaks('{"balance": 482137}', '{"balance": 482137}'))
+
 
 class WriteUp(unittest.TestCase):
     @classmethod

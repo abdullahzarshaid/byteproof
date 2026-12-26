@@ -188,8 +188,8 @@ DROP TRIGGER IF EXISTS exposed_rules;
 CREATE TRIGGER exposed_rules BEFORE UPDATE ON cases
 WHEN NEW.status = 'exposed' AND NOT (OLD.closed = 1 AND NEW.closed = 0 AND NEW.status = OLD.status) AND (
   NEW.policy <> 'deny'
-  OR NOT EXISTS(SELECT 1 FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' AND shape IN ('data','other','error')))
-BEGIN SELECT RAISE(ABORT, 'exposed needs a refused-by-policy attempt that returned content'); END;
+  OR NOT EXISTS(SELECT 1 FROM runs WHERE case_id = NEW.id AND purpose = 'attempt'))
+BEGIN SELECT RAISE(ABORT, 'exposed needs a refused-by-policy attempt'); END;
 
 DROP TRIGGER IF EXISTS as_expected_rules;
 CREATE TRIGGER as_expected_rules BEFORE UPDATE ON cases

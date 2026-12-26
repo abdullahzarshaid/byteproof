@@ -15,6 +15,7 @@ case, verdict from the status line. It is here to be measured, not used.
 from __future__ import annotations
 
 import json
+import re
 
 from .door import leaves, read_capture, relation
 
@@ -117,15 +118,11 @@ def walk(store, door, policy_rows, objects):
 
 
 # -- judge ----------------------------------------------------------------
-def _comparable(body):
-    """The distinctive leaf values of a JSON body: strings of six or more characters, and numbers whose
-    text is six or more characters - an account number, a balance, a long id. Small numbers, flags, nulls
-    and short strings are left out, because two unrelated bodies carry those by chance and would read as a
-    leak that is not one."""
-    try:
-        vals = list(leaves(json.loads(body)))
-    except ValueError:
-        return set()
+def _distinctive(vals):
+    """From JSON leaf values, the ones distinctive enough that finding them in another body shows the
+    resource crossed: strings of six or more characters, and numbers whose text is six or more characters
+    (an account number, a balance, a long id). Small numbers, flags, nulls and short strings are left out,
+    because two unrelated bodies carry those by chance and would read as a leak that is not one."""
     out = set()
     for v in vals:
         if isinstance(v, bool) or v is None:
@@ -140,6 +137,14 @@ def _comparable(body):
     return out
 
 
+def _comparable(body):
+    """The distinctive leaf values of a JSON body, or an empty set if it is not JSON."""
+    try:
+        return _distinctive(leaves(json.loads(body)))
+    except ValueError:
+        return set()
+
+
 def _same_resource(att_body, ctl_body):
     """True when the attempt returned the very same resource the control did - the same JSON, and not an
     empty or null one. This catches a resource made only of short or numeric fields, which the distinctive
@@ -151,10 +156,46 @@ def _same_resource(att_body, ctl_body):
     return a == b and b not in (None, "", [], {})
 
 
-def _leaks(att_body, ctl_body):
+def _supplied(path):
+    """The tokens the refused caller put in the request line itself - path and query segments, the object
+    id among them. Finding one of these in the answer is no proof of a leak: the caller already had it."""
+    return {t for t in re.split(r"[/?&=]", path or "") if t}
+
+
+def _in(value, hay):
+    """Find a control value in the attempt's searchable text. A number must match on its own, not inside a
+    longer number; a string matches as a substring, so a value embedded in a message or in markup counts."""
+    if re.fullmatch(r"-?\d+(\.\d+)?", value):
+        return re.search(r"(?<![\d.])" + re.escape(value) + r"(?![\d.])", hay) is not None
+    return value in hay
+
+
+def _searchable(body):
+    """All the text a control value might be found in: the raw body, its HTML-unescaped form, and - when it
+    is JSON - its decoded string leaves and its numbers. Searching the decoded leaves makes a match
+    independent of how a value was escaped; keeping the raw body catches a value embedded in text or markup."""
+    import html
+    parts = [body, html.unescape(body)]
+    try:
+        vals = list(leaves(json.loads(body)))
+    except ValueError:
+        vals = []
+    for v in vals:
+        if isinstance(v, bool) or v is None:
+            continue
+        parts.append(v if isinstance(v, str) else json.dumps(v))
+    return "\n".join(parts)
+
+
+def _leaks(att_body, ctl_body, known=()):
     """What of the control's resource the attempt carried: the distinctive values of it found in the
-    attempt, or a note that the whole resource is the same. Empty when nothing shows the resource crossed."""
-    found = sorted(v for v in _comparable(ctl_body) if v in att_body)
+    attempt, or a note that the whole resource is the same. Values the caller itself supplied (`known`) do
+    not count. The search spans the attempt's raw body, its HTML-unescaped form and its decoded JSON leaves,
+    so it does not turn on how a value was escaped and still catches one embedded in a larger string. Empty
+    when nothing shows the resource crossed."""
+    cvals = _comparable(ctl_body) - set(known)
+    hay = _searchable(att_body)
+    found = sorted(v for v in cvals if _in(v, hay))
     if found:
         return found
     if _same_resource(att_body, ctl_body):
@@ -186,7 +227,7 @@ def decide(case, runs, read_body):
     if att is not None:
         _s, ctl_body = read_body(ctl["capture"])
         _s2, att_body = read_body(att["capture"])
-        leaked = _leaks(att_body, ctl_body)
+        leaked = _leaks(att_body, ctl_body, _supplied(att["path"]))
         return "exposed", f"the answer carries what the allowed caller gets ({len(leaked)} values, first: {leaked[0]})"
 
     # No confirmed leak. Before 'held', every attempt must be a clean refusal that was really tested:
@@ -231,19 +272,20 @@ def exposing_attempt(case, runs, read_body):
 
     An exposure is a fact about the application - the server DID answer a refused caller with the resource
     once - and neither a later refused attempt nor a later mismatched control unmakes it. So this scans
-    EVERY attempt that carried a body back (data, an 'other' page, or an error body - a 500 can dump the
-    resource too), and pairs each only with a control for the SAME object (same path), so a control sent
-    against a different object cannot be passed off as "the allowed caller got nothing". It is the one
-    authority on exposure, used by the live judge and the write-up alike, which an agent that can reopen a
-    case and send more requests must not be able to bury.
+    EVERY attempt whatever its shape (a 403 or a 500 can carry the resource in its body just as a 200 can),
+    and pairs each only with a control for the SAME object (same path), so a control sent against a
+    different object cannot be passed off as "the allowed caller got nothing". Values the refused caller
+    put in the request line are not counted. It is the one authority on exposure, used by the live judge
+    and the write-up alike, which an agent that can reopen a case and send more requests must not bury.
     """
     if case["policy"] != "deny":
         return None, None
-    for att in [r for r in runs if r["purpose"] == "attempt" and r["shape"] in ("data", "other", "error")]:
+    for att in [r for r in runs if r["purpose"] == "attempt"]:
         _st, att_body = read_body(att["capture"])
+        known = _supplied(att["path"])
         for ctl in [r for r in runs if r["purpose"] == "control" and r["shape"] == "data" and r["path"] == att["path"]]:
             _s, ctl_body = read_body(ctl["capture"])
-            if _leaks(att_body, ctl_body):
+            if _leaks(att_body, ctl_body, known):
                 return att, ctl
     return None, None
 
