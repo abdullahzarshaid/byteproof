@@ -629,7 +629,9 @@ class AgentDoor(unittest.TestCase):
             box["agent"].store.close()
         thread = threading.Thread(target=serve_door, daemon=True)
         thread.start()
-        self.assertTrue(ready.wait(10))
+        # a generous safety net, not a performance assertion: it returns the instant the thread signals
+        # ready, and only waits this long on a badly loaded CI runner opening the record under contention
+        self.assertTrue(ready.wait(60))
         port = box["httpd"].server_address[1]
         token = agent._token_file(port).read_text(encoding="ascii")
         body = json.dumps({"name": "test_status", "arguments": {}}).encode()
