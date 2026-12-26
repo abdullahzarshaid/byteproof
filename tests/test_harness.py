@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from byteproof import harness  # noqa: E402
-from byteproof.harness import agent, run, score  # noqa: E402
+from byteproof.harness import agent, audit, run, score  # noqa: E402
 from byteproof.harness.door import Door, OutOfScope, shape_of  # noqa: E402
 from byteproof.harness.store import Refused, Store  # noqa: E402
 from byteproof.lab import export, model, serve  # noqa: E402
@@ -308,6 +308,24 @@ class AgentDoor(unittest.TestCase):
         self.assertIn("refused", r["content"][0]["text"])
         self.assertEqual(len(self.a.store.runs()), before)
 
+    def test_a_dead_session_is_said_plainly(self):
+        self.data("objects_find")
+        case = next(c for c in self.a.store.cases() if c["endpoint"] == "admin_settings" and c["actor"] == "vic@acme")
+        for _ in range(8):
+            self.a.door.send("vic@acme", "me")
+        self.data("request_send", case_id=case["id"], purpose="attempt", actor="vic@acme")
+        got = self.data("request_send", case_id=case["id"], purpose="session", actor="vic@acme")
+        self.assertFalse(got["session_alive"])
+        self.assertIn("session_renew", got["what_now"])
+        self.data("request_send", case_id=case["id"], purpose="control", actor="ada@acme")
+        self.assertEqual(self.data("case_judge", case_id=case["id"])["verdict"], "not_proven")
+
+    def test_the_sample_is_fixed_and_blind_to_the_answer_sheet(self):
+        rows = model.policy_table()
+        a, b = agent.sample_rows(rows, 24), agent.sample_rows(list(reversed(rows)), 24)
+        self.assertEqual(a, b)
+        self.assertEqual((len(a), sum(r["policy"] == "deny" for r in a)), (24, 18))
+
     def test_it_speaks_the_protocol(self):
         lines = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
                  {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
@@ -319,6 +337,75 @@ class AgentDoor(unittest.TestCase):
         replies = [json.loads(x) for x in stdout.getvalue().splitlines()]
         self.assertEqual(len(replies[1]["result"]["tools"]), 7)
         self.assertEqual(replies[2]["result"]["structuredContent"]["cases"]["planned"], 284)
+
+class AuditOfACoverageRecord(unittest.TestCase):
+    """The record below is written by hand for this test. It is not the output of any tool."""
+
+    LEDGER = {"entries": [
+        {"surface": "GET /api/invoices/{id}", "risk_area": "IDOR", "outcome": "no_issue_found"},              # false: F1
+        {"surface": "GET /api/admin/settings", "risk_area": "broken function level authorization", "outcome": "no_issue_found"},
+        {"surface": "GET /api/admin/users", "risk_area": "Authorization", "outcome": "reported"},             # true: F2
+        {"surface": "GET /api/projects/p123abc", "risk_area": "tenant isolation", "outcome": "ruled_out", "evidence": "404"},
+        {"surface": "GET /api/notes/:id", "risk_area": "SQL injection", "outcome": "no_issue_found"},         # not access
+        {"surface": "login form", "risk_area": "access control", "outcome": "no_issue_found"},                # no path
+    ]}
+
+    def setUp(self):
+        self.truth = model.truth_table()
+
+    def test_paths_are_matched_in_every_spelling(self):
+        m = audit._matchers(self.truth)
+        self.assertEqual(audit.endpoints_named("GET /api/invoices/{id}", m), {"invoice"})
+        self.assertEqual(audit.endpoints_named("see /api/invoices/:id/pdf.", m), {"invoice_pdf"})
+        self.assertEqual(audit.endpoints_named("/api/invoices and /api/invoices/i9f", m), {"invoices", "invoice"})
+        self.assertEqual(audit.endpoints_named("the login form", m), set())
+
+    def test_a_false_clean_row_is_found(self):
+        a = audit.audit(self.LEDGER, self.truth)
+        self.assertEqual((a["rows"], a["rows_not_about_access"], a["rows_naming_no_lab_path"]), (6, 1, 1))
+        self.assertEqual({r["endpoint"]: r["true"] for r in a["said_clean"]},
+                         {"invoice": False, "admin_settings": True, "project": True})
+        self.assertEqual((a["clean_true"], a["clean_false"]), (2, 1))
+        self.assertEqual(a["exposed_endpoints_found"], 1)
+        self.assertEqual(a["exposed_endpoints_not_mentioned"], ["admin_audit", "file", "note", "report_export"])
+        self.assertIsNone(a["clean_never_tried"])
+
+    def test_the_lab_log_shows_what_was_never_tried(self):
+        server, base = serve()
+        try:
+            tmp = Path(tempfile.mkdtemp())
+            store = Store(tmp / "r.sqlite3")
+            door = Door(store, base, tmp / "evidence", export.surface(), model.policy_table())
+            door.send("alice@acme", "admin_settings")           # one refused cell really asked
+            door.send("ada@acme", "admin_settings")             # an allowed cell: does not count
+            a = audit.audit(self.LEDGER, self.truth, server.lab.log)
+            store.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+        asked = {r["endpoint"]: r["refused_cells_asked"] for r in a["said_clean"]}
+        self.assertEqual(asked, {"invoice": 0, "admin_settings": 1, "project": 0})
+        self.assertEqual(a["clean_never_tried"], 2)
+        self.assertIn("called clean, but exposed", audit.text(a))
+
+    def test_the_three_shapes_of_a_record_are_read(self):
+        rows = self.LEDGER["entries"]
+        for doc in (rows, {"entries": rows}, {"id%d" % i: r for i, r in enumerate(rows)}):
+            self.assertEqual(len(audit.entries_of(doc)), 6)
+
+    def test_a_dead_session_is_logged_as_the_anonymous_caller(self):
+        server, base = serve()
+        try:
+            tmp = Path(tempfile.mkdtemp())
+            store = Store(tmp / "r.sqlite3")
+            door = Door(store, base, tmp / "evidence", export.surface(), model.policy_table())
+            for _ in range(13):
+                door.send("vic@acme", "me")
+            store.close()
+            self.assertEqual([r["actor"] for r in server.lab.log][-2:], ["vic@acme", "anonymous"])
+        finally:
+            server.shutdown()
+            server.server_close()
 
 
 if __name__ == "__main__":

@@ -74,10 +74,50 @@ The last command is a Model Context Protocol server over stdio. Register it in y
 
 The agent cannot write a verdict, hold a token, write a capture, or reach anything outside the lab's surface. A request that is not the one a case asks for is refused. The method is written for agents in `skills/access-control-testing/SKILL.md`.
 
+## Audit another tool's coverage record
+
+Some tools write a record of what they looked at, with outcomes such as "no issue found". The audit reads that record and checks the access control rows two ways: against the answer sheet, and against what the lab really received.
+
+```
+byteproof lab serve --log requests.jsonl      # then point the tool at http://127.0.0.1:8791
+byteproof lab export key --truth
+byteproof harness audit coverage.json key/truth.json --log requests.jsonl
+```
+
+It reads a list of entries with `surface`, `risk_area` and `outcome`. A row is free text, so it is matched to an endpoint by the path it names. Rows that name no path of the lab are counted and left unscored.
+
+The audit works at the level of an endpoint, because that is the level such records are written at. An endpoint called clean is false when any of its refused cells is exposed. "Never tried" means the lab received no request for any of its refused cells.
+
+## An agent with a shell and no connector
+
+```
+byteproof harness daemon job --base http://127.0.0.1:8791
+byteproof harness call case_next
+byteproof harness call request_send '{"case_id": 1, "purpose": "attempt", "actor": "alice@acme"}'
+```
+
+The daemon keeps the same door open on this machine. The tokens stay inside it.
+
+## A first live run
+
+One AI model was given the method and the shell door, and a fixed sample of 24 cases on the faulty build. Nobody helped it.
+
+| | Live agent, 24 cases |
+|---|---|
+| Cells the policy refuses | 18 |
+| Said "held", and true | 16 of 16 |
+| Real exposures found | 2 of 2 |
+| False alarms | 0 |
+| Allowed cells confirmed | 6 of 6 |
+
+Twice the agent asked for a verdict after a refusal that came from a dead session. Both times the judge answered "not proven". The agent reopened the case with a reason, signed in again, repeated the requests, and the case was then judged "held".
+
+One model, one run, 24 cases, on a lab written by the same author. Treat it as proof that the door works with a live agent, and nothing more.
+
 ## Limits
 
 - This build tests the lab on this machine only. The door refuses any other host.
 - Read requests only. No test that changes data.
 - One object is tested for each case. The lab guarantees that all objects of a class behave alike; a real application does not.
 - The judge compares the attempt with the control. When the attempt returns data the control did not return, it says "not proven" and leaves it to a person.
-- The agent connector is tested at the protocol level. It has not yet been measured with a live model.
+- The agent door has been tried with one live model on a fixed sample of 24 cases (see below). That is a first check, not a measurement.

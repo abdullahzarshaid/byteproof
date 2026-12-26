@@ -226,7 +226,7 @@ def cmd_lab(args):
             print("wrote %s" % name)
         return 0
     import time
-    server, base = serve(port=args.port, hardened=args.hardened)
+    server, base = serve(port=args.port, hardened=args.hardened, log_path=args.log)
     print("lab (%s build) at %s   Ctrl+C to stop" % ("hardened" if args.hardened else "faulty", base))
     try:
         while True:
@@ -241,7 +241,21 @@ def cmd_harness(args):
     from .harness import score
     if args.action == "mcp":
         from .harness import agent
-        return agent.serve(args.dir or ".", args.base)
+        return agent.serve(args.dir or ".", args.base, sample=args.sample)
+    if args.action == "daemon":
+        from .harness import agent
+        return agent.daemon(args.dir or ".", args.base, port=args.door_port, sample=args.sample)
+    if args.action == "call":
+        from .harness import agent
+        return agent.call(args.dir, args.truth or "{}", port=args.door_port)
+    if args.action == "audit":
+        from .harness import audit
+        ledger = json.loads(Path(args.dir).read_text(encoding="utf-8"))
+        truth = json.loads(Path(args.truth).read_text(encoding="utf-8"))
+        log = [json.loads(x) for x in Path(args.log).read_text(encoding="utf-8").splitlines() if x.strip()] if args.log else None
+        a = audit.audit(ledger, truth, log)
+        print(json.dumps(a, indent=2) if args.json else audit.text(a))
+        return 0
     if args.action == "score":
         results = json.loads(Path(args.dir).read_text(encoding="utf-8"))
         truth = json.loads(Path(args.truth).read_text(encoding="utf-8"))
@@ -349,13 +363,17 @@ def build_parser():
     s.add_argument("--port", type=int, default=8791)
     s.add_argument("--hardened", action="store_true", help="the build with no planted faults")
     s.add_argument("--truth", action="store_true", help="export: also write the answer sheet (never give it to the tester)")
+    s.add_argument("--log", metavar="FILE", help="serve: write every request the lab receives to this file, for the audit")
     s.set_defaults(func=cmd_lab)
 
     s = sub.add_parser("harness", help="test access control through one door, with the verdict computed from captures")
-    s.add_argument("action", choices=["demo", "score", "mcp"])
+    s.add_argument("action", choices=["demo", "score", "audit", "mcp", "daemon", "call"])
     s.add_argument("dir", nargs="?", help="score: the results file. mcp: the folder with surface.json and policy.json")
     s.add_argument("truth", nargs="?", help="score: the answer sheet")
     s.add_argument("--base", default="http://127.0.0.1:8791", help="mcp: where the lab is running")
+    s.add_argument("--sample", type=int, default=0, metavar="N", help="mcp, daemon: plan a fixed sample of N cases, not all")
+    s.add_argument("--log", metavar="FILE", help="audit: the request log the lab wrote")
+    s.add_argument("--door-port", type=int, default=8792, help="daemon, call: the local port of the open door")
     s.add_argument("--keep", metavar="DIR", help="demo: keep the records and captures in this folder")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_harness)

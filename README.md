@@ -162,6 +162,41 @@ to use for access control findings:
 
 File formats are described in [docs/FORMATS.md](docs/FORMATS.md).
 
+## During the test: the harness and its lab
+
+The checks above run after a test. The harness applies the same rule while the test runs: a case
+counts as tested only when the captures prove it.
+
+```
+byteproof harness demo
+```
+
+It starts a small practice API on your machine, with a written access policy, six planted faults
+and a clean twin. Then it tests both builds two ways and scores them against the answer sheet.
+
+| On the faulty build | Through the harness | Reading only the status line |
+|---|---|---|
+| Said "held" | 120 | 116 |
+| "Held" that is false | 0 | 6 |
+| Real exposures found | 21 of 21 | 15 of 21 |
+| False alarms | 0 | 10 |
+
+The lab and both testers ship together, and the harness was written knowing how the lab answers.
+The table shows that the lab tells a careful method from a careless one. It measures no other tool.
+
+What is inside:
+
+- **One door.** Every request goes through it. It signs in, sends, captures, hashes and records.
+- **A record with rules in the database.** "Held" needs a refusal, a control request by an allowed
+  caller that returned data, and proof that the session was still alive.
+- **A judge with no model.** It decides each case from the captures.
+- **A connector for an AI agent.** The agent does the testing. It cannot write a verdict.
+- **An audit for other tools.** Give it a tool's own coverage record and the lab's request log. It
+  says which "no issue found" rows are false, and which were never tried.
+
+This build tests the lab on your machine only, with read requests only. See
+[docs/harness.md](docs/harness.md).
+
 ## For AI agents
 
 An agent that tests, judges its own result and writes its own report is checking its own

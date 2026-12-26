@@ -164,6 +164,17 @@ def fault(actor, name, obj=None):
     return None
 
 
+def scope_of(actor, name, obj):
+    """Which class of the answer sheet a request falls in."""
+    if obj is None:
+        return "none"
+    if actor == ANON or obj["tenant"] != tenant_of(actor):
+        return "foreign"
+    if obj["family"] in PERSONAL:
+        return "own" if obj["owner"] == actor else "peer"
+    return "own"
+
+
 def scopes_for(name):
     """The classes of object a caller can aim an object endpoint at."""
     if BY_NAME[name][3] != "object":

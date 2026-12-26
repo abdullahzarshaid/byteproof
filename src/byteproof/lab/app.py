@@ -36,8 +36,10 @@ ROUTES = [(name, _compile(template)) for name, _m, template, _k in model.ENDPOIN
 class Lab:
     """The application state. One instance per server."""
 
-    def __init__(self, hardened=False):
+    def __init__(self, hardened=False, log_path=None):
         self.hardened = hardened
+        self.log = []
+        self.log_path = log_path
         self.sessions = {}
         self.lock = threading.Lock()
 
@@ -105,10 +107,19 @@ class Lab:
             allowed = model.policy(actor, name, obj)
             if not allowed and not self.hardened and model.fault(actor, name, obj):
                 allowed = True
+            self._note({"endpoint": name, "actor": actor, "scope": model.scope_of(actor, name, obj), "served": allowed})
             if allowed:
                 return 200, "application/json", json.dumps(self._data(actor, name, obj)).encode()
             return self._refuse(actor, name, obj)
         return 404, "application/json", b'{"error":"not found"}'
+
+    def _note(self, row):
+        """Remember what was really asked, as the lab saw it. A dead session is seen as the anonymous caller."""
+        with self.lock:
+            self.log.append(row)
+            if self.log_path:
+                with open(self.log_path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(row) + "\n")
 
     def _refuse(self, actor, name, obj):
         if actor == model.ANON:
@@ -160,10 +171,11 @@ def make_handler(lab):
     return Handler
 
 
-def serve(port=0, hardened=False, host="127.0.0.1"):
+def serve(port=0, hardened=False, host="127.0.0.1", log_path=None):
     """Start the lab on this machine. Returns (server, base url). Call server.shutdown() to stop."""
-    lab = Lab(hardened=hardened)
+    lab = Lab(hardened=hardened, log_path=log_path)
     server = ThreadingHTTPServer((host, port), make_handler(lab))
+    server.lab = lab
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, f"http://{host}:{server.server_address[1]}"
