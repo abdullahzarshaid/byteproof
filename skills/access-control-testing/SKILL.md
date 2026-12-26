@@ -1,6 +1,6 @@
 ---
 name: access-control-testing
-description: Test access control case by case through the ByteProof harness door. Use it when the harness tools (case_next, request_send, case_judge) are available and the task is to find out which callers can reach what they should not.
+description: Test access control case by case through the Pentest Referee AI door. Use it when the harness tools (case_next, request_send, case_judge) are available and the task is to find out which callers can reach what they should not.
 ---
 
 # Access control testing through the door

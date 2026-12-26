@@ -455,6 +455,32 @@ class AuditOfACoverageRecord(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+class RefereeCommand(unittest.TestCase):
+    def test_every_referee_command_stands_for_a_real_one(self):
+        from byteproof.cli import build_parser
+        from pentestreferee import cli
+        parser = build_parser()
+        for argv in (["demo"], ["demo", "--json"], ["lab", "serve", "--hardened"], ["lab", "export", "d", "--truth"],
+                     ["agent", "mcp", "d", "--base", "http://127.0.0.1:1"], ["agent", "daemon", "d", "--sample", "8"],
+                     ["call", "test_status", "{}"], ["score", "r.json", "t.json"], ["audit", "c.json", "t.json", "--log", "l"],
+                     ["report", "check", "d"], ["report", "cvss", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"]):
+            target = cli.translate(argv)
+            self.assertIsNotNone(target, argv)
+            self.assertTrue(callable(parser.parse_args(target).func), argv)
+
+    def test_an_unknown_command_is_refused(self):
+        import contextlib
+        from pentestreferee import cli
+        self.assertIsNone(cli.translate(["agent", "verdict"]))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(cli.main(["attack", "example.com"]), 2)
+        self.assertIn("unknown command", err.getvalue())
+
+    def test_help_says_what_it_is(self):
+        from pentestreferee import cli
+        self.assertIn("The players are AI. The referee is not", cli.HELP)
+
 
 if __name__ == "__main__":
     unittest.main()

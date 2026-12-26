@@ -162,13 +162,15 @@ to use for access control findings:
 
 File formats are described in [docs/FORMATS.md](docs/FORMATS.md).
 
-## During the test: the harness and its lab
+## During the test: Pentest Referee AI
 
-The checks above run after a test. The harness applies the same rule while the test runs: a case
-counts as tested only when the captures prove it.
+**The referee for AI pentest agents. The players are AI. The referee is not.**
+
+The checks above run after a test. The referee applies the same rule while the test runs: a case
+counts as tested only when the captured requests prove it, and no model ever writes a verdict.
 
 ```
-byteproof harness demo
+referee demo
 ```
 
 It starts a small practice API on your machine, with a written access policy, six planted faults

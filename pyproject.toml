@@ -30,6 +30,7 @@ Issues = "https://github.com/abdullahzarshaid/byteproof/issues"
 
 [project.scripts]
 byteproof = "byteproof.cli:main"
+referee = "pentestreferee.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
