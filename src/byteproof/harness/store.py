@@ -14,7 +14,8 @@ not only for this one:
   for a signed-in caller, proof that the session was still alive afterwards,
 * "exposed" and "as expected" need an attempt that returned data,
 * "not proven" needs a reason,
-* a closed case is frozen until it is reopened with a written reason.
+* a closed case is frozen until it is reopened with a written reason,
+* only a closed case is reopened, so a reopening cannot be stockpiled.
 """
 from __future__ import annotations
 
@@ -101,6 +102,10 @@ BEGIN UPDATE reopen SET used = 1 WHERE case_id = NEW.id AND used = 0; END;
 CREATE TRIGGER reopen_never_removed BEFORE DELETE ON reopen
 BEGIN SELECT RAISE(ABORT, 'a reopening is never removed'); END;
 
+CREATE TRIGGER reopen_only_on_closed_case BEFORE INSERT ON reopen
+WHEN (SELECT closed FROM cases WHERE id = NEW.case_id) = 0
+BEGIN SELECT RAISE(ABORT, 'only a closed case is reopened'); END;
+
 CREATE TRIGGER case_not_closed_planned BEFORE UPDATE ON cases
 WHEN NEW.closed = 1 AND NEW.status = 'planned'
 BEGIN SELECT RAISE(ABORT, 'a planned case cannot be closed'); END;
@@ -186,6 +191,11 @@ class Store:
     def reopen(self, case_id, reason):
         if not (reason or "").strip():
             raise Refused("a closed case is reopened only with a written reason")
+        case = self.case(case_id)
+        if case is None:
+            raise Refused("no such case: %s" % case_id)
+        if not case["closed"]:
+            raise Refused("only a closed case is reopened; this one is still open")
         self._do("INSERT INTO reopen(case_id, reason, ts) VALUES (?,?,?)", (case_id, reason, now()))
         self._do("UPDATE cases SET closed = 0 WHERE id = ?", (case_id,))
 

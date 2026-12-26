@@ -32,6 +32,10 @@ class OutOfScope(Exception):
     """The request is outside what this test may touch."""
 
 
+class Unreachable(Exception):
+    """The target did not answer, so there is nothing to record."""
+
+
 def leaves(value):
     """Every scalar inside a JSON value."""
     if isinstance(value, dict):
@@ -150,6 +154,9 @@ class Door:
             conn.request(method, path, body=body, headers=headers)
             r = conn.getresponse()
             return r.status, r.reason, r.getheaders(), r.read()
+        except (OSError, http.client.HTTPException) as exc:
+            raise Unreachable("the lab at %s:%d did not answer; start it with 'referee lab serve' (%s)"
+                              % (self.host, self.port, exc)) from None
         finally:
             conn.close()
 

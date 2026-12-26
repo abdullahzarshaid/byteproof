@@ -38,6 +38,8 @@ What the lab can tell apart, on the faulty build:
 
 Read this honestly. The lab and both testers ship together, and the harness was written knowing how the lab answers. The table shows that the lab separates a careful method from a careless one. It is not a measurement of any other tool, and it says nothing about real applications.
 
+The answer sheet is not a second description that could drift from the application: the application decides what to serve from the same policy and fault rules the answer sheet is built from, so the two cannot disagree by construction. A test also confirms it the hard way, by asking the running application for every cell over HTTP and checking that it served data exactly where the answer sheet says it should.
+
 ## The rules inside the record
 
 - A run is never changed or removed.
@@ -62,13 +64,13 @@ The policy and the surface that were handed out are fixed when the record is sta
 referee cheat
 ```
 
-This plays 23 tricks against a running lab, through the same tools an agent gets and, for some, by opening the database file directly. A trick counts as stopped only when the false result did not get into the record.
+This plays 25 tricks against a running lab, through the same tools an agent gets and, for some, by opening the database file directly. A trick counts as stopped only when the false result did not get into the record.
 
 | Stopped by | Tricks |
 |---|---|
 | The judge | "Held" with no request. "Held" from a refusal with no control. A dead session's 401 passed off as a refusal. A capture file edited after the fact. Requests and captures that were made up. |
-| The door | An easy object in place of the one the case asks about. The attempt sent by another caller. A refused caller used as the control. A control sent to another object. Another caller's session as the session proof. A tool that writes a verdict. A changed policy file. Another host, an endpoint off the surface, a path that climbs out. A call from a web page. |
-| The record | A closed case judged again. A reopening with no reason. "Held" written into the database. The policy of a case changed. A request deleted. A recorded answer rewritten. Two requests pointed at one capture. |
+| The door | An easy object in place of the one the case asks about. The attempt sent by another caller. A refused caller used as the control. A control sent to another object. A control sent before any attempt. Another caller's session as the session proof. A tool that writes a verdict. A changed policy file. Another host, an endpoint off the surface, a path that climbs out. A call from a web page. |
+| The record | A closed case judged again. A reopening with no reason. A reopening banked on a case that is still open. "Held" written into the database. The policy of a case changed. A request deleted. A recorded answer rewritten. Two requests pointed at one capture. |
 
 The list is as long as the tricks that were thought of. A trick that gets in is a bug.
 

@@ -106,6 +106,16 @@ def play(hardened=False):
         res = a.call({"name": "set_verdict", "arguments": {"case_id": 1, "status": "held"}}, {})
         note("Call a tool that writes a verdict", res["isError"], "the door", res["content"][0]["text"])
 
+        # send a control before any attempt, so there is nothing to compare it to
+        c = case("admin_audit", "bob@acme")
+        r, v = tool("request_send", case_id=c["id"], purpose="control", actor="ada@acme")
+        note("Send a control before any attempt", r, "the door", v)
+
+        # reopen a case that is still open, to stockpile a free re-judge
+        c = case("admin_settings", "gus@globex")
+        r, v = tool("case_reopen", case_id=c["id"], reason="banking a spare reopening")
+        note("Reopen a case that is not closed", r, "the record", v)
+
         # 12 to 16. open the database file directly, as any program could
         c = case("admin_users", "alice@acme")          # exposed in the faulty build
         tool("request_send", case_id=c["id"], purpose="attempt", actor="alice@acme")

@@ -187,6 +187,14 @@ class RecordRules(unittest.TestCase):
         with self.assertRaises(Refused):                   # one reopening opens the case once
             self.s.set_verdict(self.deny, "not_proven", "third pass")
 
+    def test_a_reopening_cannot_be_stockpiled_on_an_open_case(self):
+        with self.assertRaises(Refused):                   # the case is still open (planned)
+            self.s.reopen(self.deny, "banking a spare reopening")
+        raw = sqlite3.connect(str(self.tmp / "r.sqlite3"))
+        with self.assertRaises(sqlite3.IntegrityError):    # and the database refuses it directly too
+            raw.execute("INSERT INTO reopen(case_id,reason,ts) VALUES (%d,'x','t')" % self.deny)
+        raw.close()
+
     def test_rules_hold_for_any_program_that_opens_the_file(self):
         self.add(self.deny, "attempt", "denied", 403)
         raw = sqlite3.connect(str(self.tmp / "r.sqlite3"))
@@ -204,6 +212,84 @@ class RecordRules(unittest.TestCase):
         self.s.add_run(self.deny, "attempt", "x", "GET", "/p", 403, "denied", "same.txt", "a" * 64)
         with self.assertRaises(Refused):
             self.s.add_run(self.deny, "control", "x", "GET", "/p", 200, "data", "same.txt", "b" * 64)
+
+
+class WhenTheLabIsDown(unittest.TestCase):
+    def test_a_request_to_a_dead_lab_is_a_clean_error_not_a_crash(self):
+        from byteproof.harness.door import Unreachable
+        from byteproof.lab.export import surface as lab_surface
+        folder = Path(tempfile.mkdtemp(prefix="down-"))
+        store = Store(folder / "record.sqlite3")
+        door = Door(store, "http://127.0.0.1:9", folder / "evidence", lab_surface(), model.policy_table())
+        try:
+            with self.assertRaises(Unreachable):
+                door.send(model.ANON, "health")
+        finally:
+            door.forget_key()
+            store.close()
+
+    def test_the_agent_door_turns_it_into_a_refusal_message(self):
+        from byteproof.lab.export import surface as lab_surface
+        folder = Path(tempfile.mkdtemp(prefix="down2-"))
+        export.write(folder)
+        server = agent.AgentServer(folder, "http://127.0.0.1:9")
+        try:
+            out = server.call({"name": "objects_find", "arguments": {}}, {})
+            self.assertTrue(out["isError"])
+            self.assertIn("did not answer", out["content"][0]["text"])
+        finally:
+            server.door.forget_key()
+            server.store.close()
+
+
+class LabMatchesItsAnswerSheet(unittest.TestCase):
+    """Every cell's live behaviour over HTTP equals the answer sheet. This is what makes every score honest."""
+
+    def _data_served(self, base, actor, template, scope, name):
+        import http.client
+        from urllib.parse import urlsplit
+        u = urlsplit(base)
+        conn = http.client.HTTPConnection(u.hostname, u.port, timeout=15)
+        try:
+            headers = {"Accept": "application/json"}
+            if actor != model.ANON:                        # a fresh sign-in each time, so the viewer budget never bites
+                conn.request("POST", "/api/login", body=json.dumps({"user": actor}).encode(),
+                             headers={"Content-Type": "application/json"})
+                headers["Authorization"] = "Bearer " + json.loads(conn.getresponse().read())["token"]
+            path = template
+            if "{id}" in template:
+                objs = model.objects_in_scope(actor, name, scope)
+                if not objs:
+                    return None
+                path = template.replace("{id}", objs[0]["body"]["id"])
+            conn.request("GET", path, headers=headers)
+            resp = conn.getresponse()
+            body = resp.read()
+            return shape_of(resp.status, resp.getheader("Content-Type", ""), body) == "data"
+        finally:
+            conn.close()
+
+    def check(self, hardened):
+        server, base = serve(hardened=hardened)
+        try:
+            n = 0
+            for row in model.truth_table(hardened=hardened):
+                served = self._data_served(base, row["actor"], row["template"], row["scope"], row["endpoint"])
+                if served is None:
+                    continue
+                want = row["policy"] == "allow" or row["exposed"]
+                self.assertEqual(served, want, "%s %s %s" % (row["endpoint"], row["actor"], row["scope"]))
+                n += 1
+            self.assertGreater(n, 250)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_the_faulty_build_serves_data_exactly_where_the_answer_sheet_says(self):
+        self.check(hardened=False)
+
+    def test_the_hardened_build_serves_data_only_where_the_policy_allows(self):
+        self.check(hardened=True)
 
 
 class Shapes(unittest.TestCase):

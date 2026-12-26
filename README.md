@@ -49,10 +49,10 @@ from a careless one. It measures no other tool.
 referee cheat
 ```
 
-It plays 23 tricks against the referee, the way a dishonest or careless agent would: claim "safe"
+It plays 25 tricks against the referee, the way a dishonest or careless agent would: claim "safe"
 with no request, test an easy object in place of the hard one, use another caller's session, write
 "safe" straight into the database, delete the request that shows the exposure, edit a capture
-file, make up requests that were never sent. All 23 are stopped, and the list says what stopped
+file, make up requests that were never sent. All 25 are stopped, and the list says what stopped
 each one. A trick that gets in is a bug: please report it.
 
 ## Use it with your agent
@@ -356,7 +356,7 @@ the verdict line.
 python -m unittest discover -s tests
 ```
 
-222 tests, standard library only, including both agent servers, the lab, the cheating test and the write-up.
+227 tests, standard library only, including both agent servers, the lab checked against its own answer sheet over HTTP, the cheating test and the write-up.
 
 Before release the first build was attacked on purpose: reports written to lie in ways the
 checks did not expect, honest reports written in awkward but normal ways, damaged input files and
