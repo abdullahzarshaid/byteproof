@@ -151,10 +151,14 @@ def decide(case, runs, read_body):
         leaked = sorted(v for v in _strings(ctl_body) if v in att_body)
         return "exposed", f"the answer carries what the allowed caller gets ({len(leaked)} values, first: {leaked[0]})"
 
-    # No confirmed leak. A denied caller still answered with data, with no allowed caller tried for the
-    # same object, is unresolved - never 'held'; a person must read it.
-    if any(a["shape"] == "data" for a in attempts):
-        return "not_proven", "a denied caller was answered with data, but no allowed caller was tried for the same object; a person must read it"
+    # No confirmed leak. Before 'held', every attempt must be a clean refusal. A denied caller that was
+    # still answered - with data, or with an 'other' response on an object no allowed caller was tried
+    # against - is unresolved; a person must read it, and it is never passed off as 'held'. (An 'other'
+    # response on an object an allowed caller DID return data for, that did not carry that data, is a
+    # refusal that does not look like one, which is held.)
+    ctl_paths = {r["path"] for r in runs if r["purpose"] == "control" and r["shape"] == "data"}
+    if any(a["shape"] == "data" or (a["shape"] == "other" and a["path"] not in ctl_paths) for a in attempts):
+        return "not_proven", "a denied caller was answered and no allowed caller was tried for the same object; a person must read it"
 
     att = attempts[-1]
     if att["shape"] == "error":

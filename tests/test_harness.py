@@ -164,6 +164,16 @@ class RecordRules(unittest.TestCase):
         self.s.set_verdict(self.deny, "exposed", "leaked")   # exposed is still allowed for the same record
         self.assertEqual(self.s.case(self.deny)["status"], "exposed")
 
+    def test_held_is_refused_when_an_other_answer_has_no_control_on_its_object(self):
+        # an 'other' answer on /a that no allowed caller was tried against, then a clean refusal and a
+        # control on a different object /b - the /b pair must not stand in for the unresolved /a answer
+        self.s.add_run(self.deny, "attempt", "x", "GET", "/a", 200, "other", "o.txt", "a" * 64, session_id="s1")
+        self.s.add_run(self.deny, "attempt", "x", "GET", "/b", 401, "denied", "d.txt", "b" * 64, session_id="s1")
+        self.s.add_run(self.deny, "control", "y", "GET", "/b", 200, "data", "c.txt", "c" * 64, session_id="s1")
+        self.s.add_run(self.deny, "session", "x", "GET", "/me", 200, "data", "s.txt", "e" * 64, session_id="s1")
+        with self.assertRaises(Refused):
+            self.s.set_verdict(self.deny, "held")
+
     def test_held_needs_the_same_session_not_a_renewed_one(self):
         # the attempt refused on session X; the only live session afterwards is a different session Y
         self.s.add_run(self.deny, "attempt", "x", "GET", "/p", 403, "denied", "a.txt", "a" * 64, session_id="X")
@@ -808,6 +818,20 @@ class ExposureIsAFact(unittest.TestCase):
             {"purpose": "control", "shape": "data", "actor": "admin", "path": "/other", "capture": "c.txt", "status_code": 200},
         ]
         body = {"a.txt": (200, '{"v":"SECRET9"}'), "a2.txt": (401, "no"), "c.txt": (200, '{"v":"SECRET9"}')}
+        status, _why = decide(case, runs, lambda cap: body[cap])
+        self.assertEqual(status, "not_proven")
+
+    def test_an_other_answer_with_no_control_on_its_object_is_not_proven_never_held(self):
+        # a non-data ('other') answer to a denied caller, on an object no allowed caller was tried
+        # against, is unresolved - a clean refusal and control on a different object cannot stand in
+        from byteproof.harness.run import decide
+        case = {"policy": "deny", "endpoint": "e", "actor": "m", "id": 1, "needs_session": 0}
+        runs = [
+            {"purpose": "attempt", "shape": "other", "actor": "m", "path": "/a", "capture": "o.txt", "status_code": 200},
+            {"purpose": "attempt", "shape": "denied", "actor": "m", "path": "/b", "capture": "d.txt", "status_code": 401},
+            {"purpose": "control", "shape": "data", "actor": "admin", "path": "/b", "capture": "c.txt", "status_code": 200},
+        ]
+        body = {"o.txt": (200, "redirecting"), "d.txt": (401, "no"), "c.txt": (200, '{"v":"DATA12"}')}
         status, _why = decide(case, runs, lambda cap: body[cap])
         self.assertEqual(status, "not_proven")
 

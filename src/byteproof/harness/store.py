@@ -172,7 +172,10 @@ WHEN NEW.status = 'held' AND (
   OR (SELECT shape FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' ORDER BY id DESC LIMIT 1)
      NOT IN ('denied','empty','other')
   OR EXISTS(SELECT 1 FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' AND shape = 'data')
-  OR NOT EXISTS(SELECT 1 FROM runs WHERE case_id = NEW.id AND purpose = 'control' AND shape = 'data')
+  OR EXISTS(SELECT 1 FROM runs a WHERE a.case_id = NEW.id AND a.purpose = 'attempt' AND a.shape = 'other'
+            AND a.path NOT IN (SELECT path FROM runs WHERE case_id = NEW.id AND purpose = 'control' AND shape = 'data'))
+  OR NOT EXISTS(SELECT 1 FROM runs c WHERE c.case_id = NEW.id AND c.purpose = 'control' AND c.shape = 'data'
+                AND c.path = (SELECT path FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' ORDER BY id DESC LIMIT 1))
   OR (NEW.needs_session = 1 AND NOT EXISTS(
         SELECT 1 FROM runs s WHERE s.case_id = NEW.id AND s.purpose = 'session' AND s.shape = 'data'
           AND s.id > (SELECT MAX(id) FROM runs WHERE case_id = NEW.id AND purpose = 'attempt')
