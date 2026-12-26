@@ -28,9 +28,9 @@ VERDICTS = ("held", "exposed", "as_expected", "not_proven")
 SHAPES = ("data", "empty", "other", "denied", "error")
 
 SCHEMA = """
-CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
-CREATE TABLE cases(
+CREATE TABLE IF NOT EXISTS cases(
   id INTEGER PRIMARY KEY,
   endpoint TEXT NOT NULL,
   actor TEXT NOT NULL,
@@ -43,7 +43,7 @@ CREATE TABLE cases(
   closed INTEGER NOT NULL DEFAULT 0 CHECK(closed IN (0,1)),
   UNIQUE(endpoint, actor, scope));
 
-CREATE TABLE runs(
+CREATE TABLE IF NOT EXISTS runs(
   id INTEGER PRIMARY KEY,
   case_id INTEGER REFERENCES cases(id),
   purpose TEXT NOT NULL CHECK(purpose IN ('discover','attempt','control','session')),
@@ -57,72 +57,94 @@ CREATE TABLE runs(
   seal TEXT NOT NULL DEFAULT '',
   ts TEXT NOT NULL);
 
-CREATE TABLE reopen(
+CREATE TABLE IF NOT EXISTS reopen(
   id INTEGER PRIMARY KEY,
   case_id INTEGER NOT NULL REFERENCES cases(id),
   reason TEXT NOT NULL CHECK(length(trim(reason)) > 0),
   used INTEGER NOT NULL DEFAULT 0,
   ts TEXT NOT NULL);
 
-CREATE TRIGGER meta_never_changed BEFORE UPDATE ON meta
+CREATE TRIGGER IF NOT EXISTS meta_never_changed BEFORE UPDATE ON meta
 BEGIN SELECT RAISE(ABORT, 'a setting of the record is never changed'); END;
 
-CREATE TRIGGER meta_never_removed BEFORE DELETE ON meta
+CREATE TRIGGER IF NOT EXISTS meta_never_removed BEFORE DELETE ON meta
 BEGIN SELECT RAISE(ABORT, 'a setting of the record is never removed'); END;
 
-CREATE TRIGGER run_never_changed BEFORE UPDATE ON runs
+CREATE TRIGGER IF NOT EXISTS run_never_changed BEFORE UPDATE ON runs
 BEGIN SELECT RAISE(ABORT, 'a run is never changed'); END;
 
-CREATE TRIGGER run_never_removed BEFORE DELETE ON runs
+CREATE TRIGGER IF NOT EXISTS run_never_removed BEFORE DELETE ON runs
 BEGIN SELECT RAISE(ABORT, 'a run is never removed'); END;
 
-CREATE TRIGGER run_not_on_closed_case BEFORE INSERT ON runs
+CREATE TRIGGER IF NOT EXISTS run_not_on_closed_case BEFORE INSERT ON runs
 WHEN NEW.case_id IS NOT NULL AND (SELECT closed FROM cases WHERE id = NEW.case_id) = 1
 BEGIN SELECT RAISE(ABORT, 'the case is closed'); END;
 
-CREATE TRIGGER case_starts_planned BEFORE INSERT ON cases
+CREATE TRIGGER IF NOT EXISTS case_starts_planned BEFORE INSERT ON cases
 WHEN NEW.status <> 'planned' OR NEW.closed <> 0
 BEGIN SELECT RAISE(ABORT, 'a case starts planned and open'); END;
 
-CREATE TRIGGER case_never_removed BEFORE DELETE ON cases
+CREATE TRIGGER IF NOT EXISTS case_never_removed BEFORE DELETE ON cases
 BEGIN SELECT RAISE(ABORT, 'a case is never removed'); END;
 
-CREATE TRIGGER case_question_fixed BEFORE UPDATE ON cases
+CREATE TRIGGER IF NOT EXISTS case_question_fixed BEFORE UPDATE ON cases
 WHEN NEW.endpoint <> OLD.endpoint OR NEW.actor <> OLD.actor OR NEW.scope <> OLD.scope
   OR NEW.policy <> OLD.policy OR NEW.needs_session <> OLD.needs_session OR NEW.id <> OLD.id
 BEGIN SELECT RAISE(ABORT, 'the question a case asks is never changed'); END;
 
-CREATE TRIGGER case_closed_is_frozen BEFORE UPDATE ON cases
+CREATE TRIGGER IF NOT EXISTS case_closed_is_frozen BEFORE UPDATE ON cases
 WHEN OLD.closed = 1 AND (NEW.closed = 1 OR NEW.status <> OLD.status OR NEW.reason <> OLD.reason
   OR NOT EXISTS(SELECT 1 FROM reopen WHERE case_id = OLD.id AND used = 0))
 BEGIN SELECT RAISE(ABORT, 'a closed case is frozen; reopen it with a reason'); END;
 
-CREATE TRIGGER case_reopen_used AFTER UPDATE OF closed ON cases
+CREATE TRIGGER IF NOT EXISTS case_reopen_used AFTER UPDATE OF closed ON cases
 WHEN OLD.closed = 1 AND NEW.closed = 0
 BEGIN UPDATE reopen SET used = 1 WHERE case_id = NEW.id AND used = 0; END;
 
-CREATE TRIGGER reopen_never_removed BEFORE DELETE ON reopen
+CREATE TRIGGER IF NOT EXISTS reopen_never_removed BEFORE DELETE ON reopen
 BEGIN SELECT RAISE(ABORT, 'a reopening is never removed'); END;
 
-CREATE TRIGGER reopen_only_on_closed_case BEFORE INSERT ON reopen
+CREATE TRIGGER IF NOT EXISTS reopen_only_on_closed_case BEFORE INSERT ON reopen
 WHEN (SELECT closed FROM cases WHERE id = NEW.case_id) = 0
 BEGIN SELECT RAISE(ABORT, 'only a closed case is reopened'); END;
 
-CREATE TRIGGER reopen_append_only BEFORE UPDATE ON reopen
+CREATE TRIGGER IF NOT EXISTS reopen_append_only BEFORE UPDATE ON reopen
 WHEN NOT (OLD.used = 0 AND NEW.used = 1
   AND NEW.id = OLD.id AND NEW.case_id = OLD.case_id AND NEW.reason = OLD.reason AND NEW.ts = OLD.ts)
 BEGIN SELECT RAISE(ABORT, 'a reopening is append-only; used only goes from 0 to 1'); END;
 
-CREATE TRIGGER case_not_closed_planned BEFORE UPDATE ON cases
+-- No row is ever replaced. INSERT OR REPLACE would delete the row it collides
+-- with, and that delete does not fire a BEFORE DELETE trigger unless the opening
+-- program turned on recursive triggers, which is set per connection and cannot be
+-- relied on. These BEFORE INSERT guards refuse the colliding insert itself, for
+-- every program, so "never changed" and "never removed" cannot be sidestepped.
+CREATE TRIGGER IF NOT EXISTS meta_never_replaced BEFORE INSERT ON meta
+WHEN EXISTS(SELECT 1 FROM meta WHERE key = NEW.key)
+BEGIN SELECT RAISE(ABORT, 'a setting of the record is never replaced'); END;
+
+CREATE TRIGGER IF NOT EXISTS run_never_replaced BEFORE INSERT ON runs
+WHEN EXISTS(SELECT 1 FROM runs WHERE id = NEW.id OR capture = NEW.capture)
+BEGIN SELECT RAISE(ABORT, 'a run is never replaced'); END;
+
+CREATE TRIGGER IF NOT EXISTS case_never_replaced BEFORE INSERT ON cases
+WHEN EXISTS(SELECT 1 FROM cases WHERE id = NEW.id
+  OR (endpoint = NEW.endpoint AND actor = NEW.actor AND scope = NEW.scope))
+BEGIN SELECT RAISE(ABORT, 'a case is never replaced'); END;
+
+CREATE TRIGGER IF NOT EXISTS reopen_never_replaced BEFORE INSERT ON reopen
+WHEN EXISTS(SELECT 1 FROM reopen WHERE id = NEW.id) OR NEW.used <> 0
+BEGIN SELECT RAISE(ABORT, 'a reopening is inserted fresh and unused, never replaced'); END;
+
+CREATE TRIGGER IF NOT EXISTS case_not_closed_planned BEFORE UPDATE ON cases
 WHEN NEW.closed = 1 AND NEW.status = 'planned'
 BEGIN SELECT RAISE(ABORT, 'a planned case cannot be closed'); END;
 
-CREATE TRIGGER verdict_needs_attempt BEFORE UPDATE ON cases
+CREATE TRIGGER IF NOT EXISTS verdict_needs_attempt BEFORE UPDATE ON cases
 WHEN NEW.status IN ('held','exposed','as_expected')
   AND NOT EXISTS(SELECT 1 FROM runs WHERE case_id = NEW.id AND purpose = 'attempt')
 BEGIN SELECT RAISE(ABORT, 'no verdict without a captured attempt'); END;
 
-CREATE TRIGGER held_rules BEFORE UPDATE ON cases
+CREATE TRIGGER IF NOT EXISTS held_rules BEFORE UPDATE ON cases
 WHEN NEW.status = 'held' AND (
   NEW.policy <> 'deny'
   OR (SELECT shape FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' ORDER BY id DESC LIMIT 1)
@@ -133,20 +155,20 @@ WHEN NEW.status = 'held' AND (
           AND id > (SELECT MAX(id) FROM runs WHERE case_id = NEW.id AND purpose = 'attempt'))))
 BEGIN SELECT RAISE(ABORT, 'held needs a refusal, a control that returned data, and a live session after it'); END;
 
-CREATE TRIGGER exposed_rules BEFORE UPDATE ON cases
+CREATE TRIGGER IF NOT EXISTS exposed_rules BEFORE UPDATE ON cases
 WHEN NEW.status = 'exposed' AND (
   NEW.policy <> 'deny'
   OR (SELECT shape FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' ORDER BY id DESC LIMIT 1)
      NOT IN ('data','other'))
 BEGIN SELECT RAISE(ABORT, 'exposed needs a refused-by-policy attempt that returned content'); END;
 
-CREATE TRIGGER as_expected_rules BEFORE UPDATE ON cases
+CREATE TRIGGER IF NOT EXISTS as_expected_rules BEFORE UPDATE ON cases
 WHEN NEW.status = 'as_expected' AND (
   NEW.policy <> 'allow'
   OR (SELECT shape FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' ORDER BY id DESC LIMIT 1) <> 'data')
 BEGIN SELECT RAISE(ABORT, 'as expected needs an allowed attempt that returned data'); END;
 
-CREATE TRIGGER not_proven_needs_reason BEFORE UPDATE ON cases
+CREATE TRIGGER IF NOT EXISTS not_proven_needs_reason BEFORE UPDATE ON cases
 WHEN NEW.status = 'not_proven' AND length(trim(NEW.reason)) = 0
 BEGIN SELECT RAISE(ABORT, 'not proven needs a reason'); END;
 """
@@ -165,9 +187,14 @@ class Store:
         self.db = sqlite3.connect(str(path))
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
-        if not self.db.execute("SELECT name FROM sqlite_master WHERE name = 'cases'").fetchone():
-            self.db.executescript(SCHEMA)
-            self.db.commit()
+        # Apply the schema on every open, not only at creation. Everything in it
+        # is written with IF NOT EXISTS, so this is idempotent and adds nothing to
+        # a current record; it means a record created by an older build is brought
+        # up to the current rule set when it is opened, rather than running on with
+        # a rule missing. (A rule whose text later changes needs a deliberate
+        # migration; IF NOT EXISTS only installs one that is absent.)
+        self.db.executescript(SCHEMA)
+        self.db.commit()
 
     def _do(self, sql, args=()):
         try:

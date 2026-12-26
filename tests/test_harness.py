@@ -214,16 +214,50 @@ class RecordRules(unittest.TestCase):
 
     def test_rules_hold_for_any_program_that_opens_the_file(self):
         self.add(self.deny, "attempt", "denied", 403)
+        self.s.set_meta("record_id", "abc123")
         raw = sqlite3.connect(str(self.tmp / "r.sqlite3"))
         for sql in ("UPDATE cases SET status='held' WHERE id=1",
                     "UPDATE cases SET policy='allow' WHERE id=1",
                     "UPDATE runs SET shape='data'",
                     "DELETE FROM runs",
                     "DELETE FROM cases",
-                    "INSERT INTO cases(endpoint,actor,scope,policy,needs_session,status) VALUES('a','b','c','deny',1,'held')"):
+                    "INSERT INTO cases(endpoint,actor,scope,policy,needs_session,status) VALUES('a','b','c','deny',1,'held')",
+                    # INSERT OR REPLACE must not delete-and-replace a row behind the never-removed rules
+                    "INSERT OR REPLACE INTO runs(id,case_id,purpose,actor,method,path,status_code,shape,capture,sha256,ts) "
+                    "SELECT id,case_id,purpose,actor,method,path,200,'data',capture,sha256,ts FROM runs LIMIT 1",
+                    "INSERT OR REPLACE INTO cases(id,endpoint,actor,scope,policy,needs_session,status,reason,closed) "
+                    "VALUES(1,'admin_users','alice@acme','none','deny',1,'held','',1)",
+                    "INSERT OR REPLACE INTO meta(key,value) VALUES('record_id','HIJACKED')"):
             with self.assertRaises(sqlite3.IntegrityError, msg=sql):
                 raw.execute(sql)
+        self.assertEqual(raw.execute("SELECT value FROM meta WHERE key='record_id'").fetchone()[0], "abc123")
         raw.close()
+
+    def test_an_older_record_gains_the_current_rules_when_opened(self):
+        old = self.tmp / "old.sqlite3"
+        con = sqlite3.connect(str(old))                    # tables only, none of the triggers
+        con.executescript(
+            "CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+            "CREATE TABLE cases(id INTEGER PRIMARY KEY, endpoint TEXT, actor TEXT, scope TEXT, policy TEXT,"
+            " needs_session INT, status TEXT DEFAULT 'planned', reason TEXT DEFAULT '', closed INT DEFAULT 0,"
+            " UNIQUE(endpoint,actor,scope));"
+            "CREATE TABLE runs(id INTEGER PRIMARY KEY, case_id INT, purpose TEXT, actor TEXT, method TEXT,"
+            " path TEXT, status_code INT, shape TEXT, capture TEXT UNIQUE, sha256 TEXT, seal TEXT DEFAULT '', ts TEXT);"
+            "CREATE TABLE reopen(id INTEGER PRIMARY KEY, case_id INT NOT NULL, reason TEXT, used INT DEFAULT 0, ts TEXT);")
+        con.execute("INSERT INTO cases(id,endpoint,actor,scope,policy,needs_session,status,closed) "
+                    "VALUES(1,'x','y','none','deny',1,'held',1)")
+        con.commit()
+        self.assertEqual(con.execute("SELECT count(*) FROM sqlite_master WHERE type='trigger'").fetchone()[0], 0)
+        con.close()
+        s = Store(old)                                     # opening installs the current rules
+        try:
+            self.assertGreaterEqual(s.db.execute("SELECT count(*) FROM sqlite_master WHERE type='trigger'").fetchone()[0], 20)
+            raw = sqlite3.connect(str(old))
+            with self.assertRaises(sqlite3.IntegrityError):  # and they now bite
+                raw.execute("DELETE FROM cases WHERE id=1")
+            raw.close()
+        finally:
+            s.close()
 
     def test_one_capture_one_run(self):
         self.s.add_run(self.deny, "attempt", "x", "GET", "/p", 403, "denied", "same.txt", "a" * 64)
@@ -257,6 +291,41 @@ class WhenTheLabIsDown(unittest.TestCase):
         finally:
             server.door.forget_key()
             server.store.close()
+
+
+class SignInGuards(unittest.TestCase):
+    """What a sign-in reply carries is never trusted blindly: a token that is not plain header text is refused."""
+
+    def door(self):
+        from byteproof.harness.door import Door
+        from byteproof.lab.export import surface as lab_surface
+        folder = Path(tempfile.mkdtemp(prefix="signin-"))
+        return Door(Store(folder / "r.sqlite3"), "http://127.0.0.1:9", folder / "evidence",
+                    lab_surface(), model.policy_table())
+
+    def test_a_good_token_is_accepted(self):
+        d = self.door()
+        key = d.surface["login"]["token"]
+        d._exchange = lambda *a, **k: (200, "OK", [], json.dumps({key: "abc.DEF-123_~+/="}).encode())
+        try:
+            d.sign_in("ada@acme")
+            self.assertEqual(d._tokens["ada@acme"], "abc.DEF-123_~+/=")
+        finally:
+            d.forget_key(); d.store.close()
+
+    def test_a_token_with_a_space_or_newline_is_refused(self):
+        from byteproof.harness.door import OutOfScope
+        key = None
+        for body in (b'{"%s":"ab cd"}', b'{"%s":"ab\\ncd"}', b'<html>not json</html>', b'["not a dict"]'):
+            d = self.door()
+            key = d.surface["login"]["token"]
+            payload = body % key.encode() if b"%s" in body else body
+            d._exchange = lambda *a, _p=payload, **k: (200, "OK", [], _p)
+            try:
+                with self.assertRaises(OutOfScope):
+                    d.sign_in("ada@acme")
+            finally:
+                d.forget_key(); d.store.close()
 
 
 class LabMatchesItsAnswerSheet(unittest.TestCase):

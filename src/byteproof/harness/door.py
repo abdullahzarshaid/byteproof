@@ -17,9 +17,15 @@ import hmac
 import http.client
 import json
 import os
+import re
 import secrets
 from pathlib import Path
 from urllib.parse import urlsplit
+
+# A session token is put into an Authorization header, so it must be plain header
+# text. This refuses anything else (a newline, a space, a control character) before
+# it can reach the header and turn into a request-splitting or injection problem.
+_TOKEN = re.compile(r"[A-Za-z0-9._~+/=-]+")
 
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
@@ -160,6 +166,9 @@ class Door:
         except http.client.HTTPException as exc:          # the reply was malformed; do not echo its bytes to the agent
             raise Unreachable("the lab at %s:%d gave a malformed reply (%s)"
                               % (self.host, self.port, type(exc).__name__)) from None
+        except ValueError as exc:                         # an unsafe character in the path or a header; name the kind only
+            raise Unreachable("the lab at %s:%d could not be called (%s)"
+                              % (self.host, self.port, type(exc).__name__)) from None
         finally:
             conn.close()
 
@@ -174,8 +183,14 @@ class Door:
             "POST", login["path"], {"Content-Type": "application/json"},
             json.dumps({login["field"]: actor}).encode())
         if status != 200:
-            raise RuntimeError(f"sign-in failed for {actor}: {status}")
-        self._tokens[actor] = json.loads(raw)[login["token"]]
+            raise OutOfScope("sign-in did not succeed (status %d)" % status)
+        try:
+            token = json.loads(raw).get(login["token"])
+        except (ValueError, AttributeError):
+            raise OutOfScope("the sign-in reply was not readable") from None
+        if not isinstance(token, str) or not _TOKEN.fullmatch(token):
+            raise OutOfScope("the sign-in reply did not contain a plain token")
+        self._tokens[actor] = token
 
     # -- the door ---------------------------------------------------------
     def send(self, actor, endpoint, obj_id=None, purpose="attempt", case_id=None):

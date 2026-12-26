@@ -356,7 +356,7 @@ the verdict line.
 python -m unittest discover -s tests
 ```
 
-228 tests, standard library only, including both agent servers, the lab checked against its own answer sheet over HTTP, the cheating test and the write-up.
+231 tests, standard library only, including both agent servers, the lab checked against its own answer sheet over HTTP, the cheating test and the write-up.
 
 Before release the first build was attacked on purpose: reports written to lie in ways the
 checks did not expect, honest reports written in awkward but normal ways, damaged input files and
