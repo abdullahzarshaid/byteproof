@@ -1,6 +1,7 @@
 """Tests for the lab and the access control harness. Standard library only."""
 import io
 import json
+import os
 import sqlite3
 import sys
 import tempfile
@@ -8,6 +9,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+os.environ["BYTEPROOF_KEYS"] = tempfile.mkdtemp(prefix="referee-keys-")     # keep test keys out of the home folder
 
 from byteproof import harness  # noqa: E402
 from byteproof.harness import agent, audit, run, score  # noqa: E402
@@ -250,6 +253,32 @@ class EndToEnd(unittest.TestCase):
             self.assertEqual(hashlib.sha256(raw).hexdigest(), r["sha256"])
         store.close()
 
+    def test_the_page_draws_every_case_and_marks_the_wrong_ones(self):
+        import re
+        from byteproof.harness import page
+        from byteproof.lab.export import surface as lab_surface
+        truth = model.truth_table()
+        text = page.build(self.faulty, self.twin, truth, lab_surface(),
+                          tricks=[{"trick": "t", "stopped": True, "by": "the door", "how": "refused"}],
+                          live=[{"label": "a run", "cases": 1, "held": "1 of 1", "exposures": "0 of 0",
+                                 "false_alarms": 0, "open": 0, "requests": 3}])
+        self.assertEqual(text.count('class="cell '), 2 * len(truth))
+        s = self.faulty["status_only"]["score"]
+        wrong = s["held_false"] + s["exposed_false"] + (s["allow_cells"] - s["allow_confirmed"])
+        self.assertEqual(text.count('class="ring" x='), wrong)
+        self.assertIn("No cell is wrong.", text)
+        self.assertEqual(re.findall(r"https?://(?!www\.w3\.org)", text), [])      # one file, no outside resource
+        self.assertNotIn("\u2014", text)
+
+    def test_the_still_picture_is_the_same_data(self):
+        from byteproof.harness import page
+        from byteproof.lab.export import surface as lab_surface
+        truth = model.truth_table()
+        svg = page.picture(self.faulty, truth, lab_surface())
+        self.assertTrue(svg.startswith("<svg") and svg.rstrip().endswith("</svg>"))
+        self.assertEqual(svg.count('class="cell '), 2 * len(truth))
+        self.assertIn('0 false "safe", 21 of 21 exposures found, 0 false alarms', svg.replace("&quot;", '"'))
+
     def test_score_counts_a_missing_row(self):
         truth = model.truth_table()
         s = score.score(self.faulty["harness"]["results"][:-40], truth)
@@ -480,6 +509,137 @@ class RefereeCommand(unittest.TestCase):
     def test_help_says_what_it_is(self):
         from pentestreferee import cli
         self.assertIn("The players are AI. The referee is not", cli.HELP)
+
+class Opponent(unittest.TestCase):
+    """The referee is tested as an opponent: every trick must fail."""
+
+    @classmethod
+    def setUpClass(cls):
+        from byteproof.harness import cheats
+        cls.rows = cheats.play()
+
+    def test_no_trick_gets_a_false_result_into_the_record(self):
+        self.assertGreaterEqual(len(self.rows), 23)
+        self.assertEqual([r["trick"] for r in self.rows if not r["stopped"]], [])
+
+    def test_all_three_parts_stop_something(self):
+        self.assertEqual({r["by"] for r in self.rows}, {"the door", "the record", "the judge"})
+
+    def test_made_up_requests_are_named_as_such(self):
+        row = next(r for r in self.rows if r["trick"].startswith("Make up"))
+        self.assertIn("not recorded by the door", row["how"])
+
+
+class WriteUp(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from byteproof.harness import writeup
+        from byteproof.lab.export import surface as lab_surface
+        cls.folder = Path(tempfile.mkdtemp(prefix="writeup-"))
+        cls.server, base = serve()
+        cls.store = Store(cls.folder / "record.sqlite3")
+        policy = model.policy_table()
+        cls.door = Door(cls.store, base, cls.folder / "evidence", lab_surface(), policy)
+        objects = run.discover(cls.door)
+        run.plan(cls.store, cls.door.surface, policy)
+        run.walk(cls.store, cls.door, policy, objects)
+        cls.text = writeup.build(cls.store, cls.door)
+        (cls.folder / "report.md").write_text(cls.text, encoding="utf-8")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.store.close()
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def check(self, name):
+        from byteproof.cli import main
+        import contextlib
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = main(["report", str(self.folder / name), "-e", str(self.folder / "evidence")])
+        return code, out.getvalue()
+
+    def test_its_numbers_are_the_record(self):
+        for line in ("| Cases planned from the written policy | 284 |", "| Refused, and proven to hold | 120 |",
+                     "| Refused by policy, but answered | 21 |", "| Requests sent and captured | %d |" % len(self.store.runs())):
+            self.assertIn(line, self.text)
+        self.assertEqual(self.text.count("### F-"), 6)
+        self.assertIn("Every planned case has a verdict.", self.text)
+
+    def test_the_report_check_passes_it_with_nothing_to_say(self):
+        code, out = self.check("report.md")
+        self.assertEqual(code, 0, out)
+        self.assertIn("0 blocker(s), 0 warning(s)", out)
+        self.assertIn("12 matched a capture in full", out)
+
+    def test_the_report_check_catches_a_copy_edited_by_hand(self):
+        (self.folder / "edited.md").write_text(self.text.replace("HTTP/1.1 200 OK", "HTTP/1.1 403 Forbidden"), encoding="utf-8")
+        code, out = self.check("edited.md")
+        self.assertNotEqual(code, 0)
+        self.assertIn("BP302", out)
+
+    def test_no_secret_is_printed(self):
+        self.assertNotIn("Bearer ey", self.text)
+        self.assertIn("Authorization: Bearer [REDACTED]", self.text)
+        self.assertIn("X-Test-Account: alice@acme", self.text)
+
+    def test_zz_a_record_that_is_not_sound_is_not_written_up(self):
+        from byteproof.harness import writeup
+        first = self.store.runs()[0]
+        f = self.folder / "evidence" / first["capture"]
+        f.write_text(f.read_text(encoding="utf-8") + "\nadded later", encoding="utf-8")
+        with self.assertRaises(writeup.NotSound):
+            writeup.build(self.store, self.door)
+
+
+class Seal(unittest.TestCase):
+    def setUp(self):
+        from byteproof.lab.export import surface as lab_surface
+        self.folder = Path(tempfile.mkdtemp(prefix="seal-"))
+        self.server, self.base = serve()
+        self.store = Store(self.folder / "record.sqlite3")
+        self.door = Door(self.store, self.base, self.folder / "evidence", lab_surface(), model.policy_table())
+
+    def tearDown(self):
+        self.store.close()
+        self.server.shutdown()
+        self.server.server_close()
+
+    def test_a_request_through_the_door_is_sound(self):
+        self.door.send("ada@acme", "me")
+        self.assertEqual(self.door.unsound(), [])
+        self.assertEqual(len(self.store.runs()[0]["seal"]), 64)
+
+    def test_the_key_is_not_in_the_job_folder_or_the_record(self):
+        self.door.send("ada@acme", "me")
+        key = self.door._key
+        for f in self.folder.rglob("*"):
+            if f.is_file():
+                self.assertNotIn(key, f.read_bytes(), f.name)
+
+    def test_a_second_door_on_the_same_record_reads_the_same_key(self):
+        from byteproof.lab.export import surface as lab_surface
+        self.door.send("ada@acme", "me")
+        again = Door(self.store, self.base, self.folder / "evidence", lab_surface(), model.policy_table())
+        self.assertEqual(again.unsound(), [])
+
+    def test_a_lost_key_is_said_plainly_and_no_new_key_is_made(self):
+        from byteproof.harness.door import KeyMissing
+        from byteproof.lab.export import surface as lab_surface
+        self.door.send("ada@acme", "me")
+        self.door.forget_key()
+        with self.assertRaises(KeyMissing):
+            Door(self.store, self.base, self.folder / "evidence", lab_surface(), model.policy_table())
+        self.assertFalse(self.door._key_file.exists())
+
+    def test_a_setting_of_the_record_is_written_once(self):
+        with self.assertRaises(Refused):
+            self.store.set_meta("record_id", "another")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.store.db.execute("UPDATE meta SET value = 'x' WHERE key = 'record_id'")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.store.db.execute("DELETE FROM meta")
 
 
 if __name__ == "__main__":

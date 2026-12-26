@@ -37,6 +37,8 @@ def run_lab(hardened=False, workdir=None):
             else:
                 results = run.status_only(door, policy, objects)
             out[name] = {"score": score.score(results, truth), "requests": door.sent, "results": results}
+            if workdir is None:
+                door.forget_key()                       # a throwaway record: leave nothing behind
             store.close()
         finally:
             server.shutdown()

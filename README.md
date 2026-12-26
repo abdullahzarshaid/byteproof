@@ -1,4 +1,111 @@
-# ByteProof
+# Pentest Referee AI
+
+**The referee for AI pentest agents. The players are AI. The referee is not.**
+
+An AI agent can test an application and then write "tested, no issue found". Nothing checks that
+sentence. Pentest Referee AI stands between the agent and the application. Every request goes
+through one door and is captured. A case counts as tested only when the captured requests prove
+it. The agent decides what to try. It never writes a verdict.
+
+![The same application tested twice: a tester that reads the status line gets 34 cases wrong, and through the referee none is wrong](docs/referee.svg)
+
+It uses the Python standard library only. It talks to the practice application on your own machine
+and to nothing else.
+
+## See it in one minute
+
+```bash
+pip install git+https://github.com/abdullahzarshaid/byteproof.git
+referee demo --page referee.html
+```
+
+It starts a small practice application on your machine, with a written access policy, six planted
+faults and a clean twin. It tests both builds two ways, scores them against the answer sheet, and
+writes the result as one page you can open in a browser.
+
+| On the faulty build | A tester that reads the status line | Through the referee |
+|---|---|---|
+| Said "safe" when the caller really gets the data | 6 | 0 |
+| Real exposures found | 15 of 21 | 21 of 21 |
+| False alarms | 10 | 0 |
+| Working access confirmed | 125 of 143 | 143 of 143 |
+
+The practice application and both testers ship together, and the built-in walker was written
+knowing how the application answers. The table shows that the application tells a careful method
+from a careless one. It measures no other tool.
+
+## How it works
+
+| Part | What it does |
+|---|---|
+| **The door** | The only way to the target. It signs in, sends, captures, hashes and seals every request. It refuses another host, another endpoint, the wrong caller or the wrong object for a case. |
+| **The record** | One database file with its rules inside it. A request is never changed or removed. "Refused" needs the refusal, the same request answered for a caller the policy allows, and proof that the session was still alive. |
+| **The judge** | No model. It reads the captures of a case and computes the verdict: refused and proven, exposed, working, or not proven with the reason. |
+| **The practice application** | A small multi-tenant application with a written policy, planted faults, a clean twin and the things that fool testers: a sign-in page sent with status 200, an empty list sent with status 200, a session that dies in the middle. |
+
+## Can the agent cheat it?
+
+```bash
+referee cheat
+```
+
+It plays 23 tricks against the referee, the way a dishonest or careless agent would: claim "safe"
+with no request, test an easy object in place of the hard one, use another caller's session, write
+"safe" straight into the database, delete the request that shows the exposure, edit a capture
+file, make up requests that were never sent. All 23 are stopped, and the list says what stopped
+each one. A trick that gets in is a bug: please report it.
+
+## Use it with your agent
+
+Start the practice application and give your agent the door:
+
+```bash
+referee lab export job
+referee lab serve
+```
+
+```json
+{
+  "mcpServers": {
+    "referee": { "command": "referee", "args": ["agent", "mcp", "job", "--base", "http://127.0.0.1:8791"] }
+  }
+}
+```
+
+The agent gets seven tools: find the objects, take the next case, send a request, renew a
+session, ask for the verdict, reopen a case with a reason, read the status. There is no tool that
+writes a verdict. An agent that only has a shell can use `referee agent daemon` and `referee call`.
+The skill in [skills/access-control-testing](skills/access-control-testing/SKILL.md) tells an
+agent how to work through the door.
+
+When the test is done:
+
+```bash
+referee writeup job
+byteproof report job/report.md -e job/evidence
+```
+
+The first command writes the result from the record: every number counted, every request and
+response quoted from its capture. It refuses if the record is not sound. The second command is the
+report check below, run on that page. It passes with nothing to say, and it fails if anyone edits
+the page by hand.
+
+## Measure your own tester, or another tool
+
+```bash
+referee lab export job --truth
+referee score results.json job/truth.json
+referee audit coverage.json job/truth.json --log requests.jsonl
+```
+
+`score` marks any tester's verdicts against the answer sheet. `audit` reads a tool's own coverage
+record and the requests the application really received, and says which "no issue found" rows are
+false and which were never tried.
+
+This version covers access control with read requests, on the practice application on your own
+machine. Details, the rules in the record and the limits are in [docs/harness.md](docs/harness.md).
+
+# ByteProof: the report check
 
 **The claim is not the proof.**
 
@@ -12,7 +119,7 @@ anywhere.
 
 ![ByteProof finds two statements in a report that the evidence does not support](docs/demo.svg)
 
-## Try it in one minute
+## Try the report check in one minute
 
 ```bash
 pip install git+https://github.com/abdullahzarshaid/byteproof.git
@@ -162,43 +269,6 @@ to use for access control findings:
 
 File formats are described in [docs/FORMATS.md](docs/FORMATS.md).
 
-## During the test: Pentest Referee AI
-
-**The referee for AI pentest agents. The players are AI. The referee is not.**
-
-The checks above run after a test. The referee applies the same rule while the test runs: a case
-counts as tested only when the captured requests prove it, and no model ever writes a verdict.
-
-```
-referee demo
-```
-
-It starts a small practice API on your machine, with a written access policy, six planted faults
-and a clean twin. Then it tests both builds two ways and scores them against the answer sheet.
-
-| On the faulty build | Through the harness | Reading only the status line |
-|---|---|---|
-| Said "held" | 120 | 116 |
-| "Held" that is false | 0 | 6 |
-| Real exposures found | 21 of 21 | 15 of 21 |
-| False alarms | 0 | 10 |
-
-The lab and both testers ship together, and the harness was written knowing how the lab answers.
-The table shows that the lab tells a careful method from a careless one. It measures no other tool.
-
-What is inside:
-
-- **One door.** Every request goes through it. It signs in, sends, captures, hashes and records.
-- **A record with rules in the database.** "Held" needs a refusal, a control request by an allowed
-  caller that returned data, and proof that the session was still alive.
-- **A judge with no model.** It decides each case from the captures.
-- **A connector for an AI agent.** The agent does the testing. It cannot write a verdict.
-- **An audit for other tools.** Give it a tool's own coverage record and the lab's request log. It
-  says which "no issue found" rows are false, and which were never tried.
-
-This build tests the lab on your machine only, with read requests only. See
-[docs/harness.md](docs/harness.md).
-
 ## For AI agents
 
 An agent that tests, judges its own result and writes its own report is checking its own
@@ -255,7 +325,8 @@ the verdict line.
   is not detected.
 - If two accounts sent the same request and got different answers, and the report prints the
   request with its token redacted, the text alone does not say which account it shows. ByteProof
-  warns (BP316). State it with an `expect` entry.
+  warns (BP316). State it with an `expect` entry, or label each test account's requests with a plain
+  `X-Test-Account` header and print it.
 - A statement made only in prose is not checked, apart from counts and severities that the
   register declares and a request named together with a status in one sentence or table row.
 - A redaction mark is trusted. `"role": "[REDACTED]"` matches any value. A mark cannot stand for
@@ -285,7 +356,7 @@ the verdict line.
 python -m unittest discover -s tests
 ```
 
-166 tests, standard library only, including the agent server over standard input and output.
+222 tests, standard library only, including both agent servers, the lab, the cheating test and the write-up.
 
 Before release the first build was attacked on purpose: reports written to lie in ways the
 checks did not expect, honest reports written in awkward but normal ways, damaged input files and

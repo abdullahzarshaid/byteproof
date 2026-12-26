@@ -248,6 +248,28 @@ def cmd_harness(args):
     if args.action == "call":
         from .harness import agent
         return agent.call(args.dir, args.truth or "{}", port=args.door_port)
+    if args.action == "cheat":
+        from .harness import cheats
+        rows = cheats.play()
+        print(json.dumps(rows, indent=2) if args.json else cheats.text(rows))
+        return 0 if all(r["stopped"] for r in rows) else 1
+    if args.action == "writeup":
+        from .harness import Door, Store, writeup
+        folder = Path(args.dir or ".")
+        surface = json.loads((folder / "surface.json").read_text(encoding="utf-8"))
+        policy = json.loads((folder / "policy.json").read_text(encoding="utf-8"))
+        from .harness.door import KeyMissing
+        store = Store(folder / "record.sqlite3")
+        try:
+            door = Door(store, args.base, folder / "evidence", surface, policy)
+            out = writeup.write(store, door, folder / "report.md")
+        except (writeup.NotSound, KeyMissing) as exc:
+            print("refused: %s" % exc, file=sys.stderr)
+            return 1
+        finally:
+            store.close()
+        print("wrote %s" % out)
+        return 0
     if args.action == "audit":
         from .harness import audit
         ledger = json.loads(Path(args.dir).read_text(encoding="utf-8"))
@@ -262,20 +284,30 @@ def cmd_harness(args):
         s = score.score(results, truth)
         print(json.dumps(s, indent=2) if args.json else score.table([("this tester", s)]))
         return 0
-    out = {}
+    out, full = {}, {}
     for hardened in (False, True):
         build = "hardened twin" if hardened else "faulty build"
         r = harness.run_lab(hardened=hardened, workdir=(Path(args.keep) / build.replace(" ", "-")) if args.keep else None)
+        full[build] = r
         out[build] = {k: {"score": r[k]["score"], "requests": r[k]["requests"]} for k in ("harness", "status_only")}
         if not args.json:
             print("\nLab, %s" % build)
             print(score.table([("with the harness", r["harness"]["score"]), ("status line only", r["status_only"]["score"])]))
             print("requests sent".ljust(34) + str(r["harness"]["requests"]).rjust(18) + str(r["status_only"]["requests"]).rjust(18))
+    if args.page:
+        from .harness import cheats, page
+        from .lab import model
+        from .lab.export import surface as lab_surface
+        live = json.loads(Path(args.live).read_text(encoding="utf-8")) if args.live else None
+        text = page.build(full["faulty build"], full["hardened twin"], model.truth_table(), lab_surface(), cheats.play(), live)
+        Path(args.page).write_text(text, encoding="utf-8", newline="\n")
     if args.json:
         print(json.dumps(out, indent=2))
     else:
         print("\nThe lab and both testers ship together, so this shows what the lab can tell apart.\n"
               "It is not a measurement of any other tool.")
+        if args.page:
+            print("\nwrote the page: %s" % args.page)
     return 0
 
 
@@ -367,7 +399,7 @@ def build_parser():
     s.set_defaults(func=cmd_lab)
 
     s = sub.add_parser("harness", help="test access control through one door, with the verdict computed from captures")
-    s.add_argument("action", choices=["demo", "score", "audit", "mcp", "daemon", "call"])
+    s.add_argument("action", choices=["demo", "score", "audit", "cheat", "writeup", "mcp", "daemon", "call"])
     s.add_argument("dir", nargs="?", help="score: the results file. mcp: the folder with surface.json and policy.json")
     s.add_argument("truth", nargs="?", help="score: the answer sheet")
     s.add_argument("--base", default="http://127.0.0.1:8791", help="mcp: where the lab is running")
@@ -375,6 +407,8 @@ def build_parser():
     s.add_argument("--log", metavar="FILE", help="audit: the request log the lab wrote")
     s.add_argument("--door-port", type=int, default=8792, help="daemon, call: the local port of the open door")
     s.add_argument("--keep", metavar="DIR", help="demo: keep the records and captures in this folder")
+    s.add_argument("--page", metavar="FILE", help="demo: also write the result as one page to open in a browser")
+    s.add_argument("--live", metavar="FILE", help="demo: rows about runs by a real agent, to show on the page")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_harness)
     return p

@@ -19,7 +19,10 @@ It has four parts.
 
 ```
 referee demo
+referee demo --page referee.html
 ```
+
+The second form also writes the result as one page for a browser: every case as a cell, for both testers, with the wrong cells marked.
 
 This starts both lab builds, tests each one twice (through the harness, and by reading only the status line), and scores all four runs against the answer sheet.
 
@@ -44,6 +47,41 @@ Read this honestly. The lab and both testers ship together, and the harness was 
 - "Exposed" and "as expected" need an attempt that returned content.
 - "Not proven" needs a reason.
 - A closed case is frozen until it is reopened with a written reason.
+- A setting of the record is written once and never changed.
+
+Two more checks sit outside the database, in the door:
+
+- **Every run is sealed.** The door signs each run with a key that is kept outside the job folder. The judge and the write-up refuse a run that does not carry the door's seal, so a request typed straight into the database counts for nothing.
+- **Every capture is hashed.** A capture file that is missing or was changed after it was recorded makes its case "not proven".
+
+The policy and the surface that were handed out are fixed when the record is started. If either file is changed later, the door does not open on that record.
+
+## Try to cheat it
+
+```
+referee cheat
+```
+
+This plays 23 tricks against a running lab, through the same tools an agent gets and, for some, by opening the database file directly. A trick counts as stopped only when the false result did not get into the record.
+
+| Stopped by | Tricks |
+|---|---|
+| The judge | "Held" with no request. "Held" from a refusal with no control. A dead session's 401 passed off as a refusal. A capture file edited after the fact. Requests and captures that were made up. |
+| The door | An easy object in place of the one the case asks about. The attempt sent by another caller. A refused caller used as the control. A control sent to another object. Another caller's session as the session proof. A tool that writes a verdict. A changed policy file. Another host, an endpoint off the surface, a path that climbs out. A call from a web page. |
+| The record | A closed case judged again. A reopening with no reason. "Held" written into the database. The policy of a case changed. A request deleted. A recorded answer rewritten. Two requests pointed at one capture. |
+
+The list is as long as the tricks that were thought of. A trick that gets in is a bug.
+
+## Write the result
+
+```
+referee writeup job
+byteproof report job/report.md -e job/evidence
+```
+
+`writeup` writes `report.md` from the record: every number is counted, and every request and response is the capture file, quoted. It refuses when a run in the record is not sound. The second command is the ByteProof report check, run on that page against the same captures. It passes with nothing to say. Change one status line in the page by hand and it fails.
+
+The door adds a plain `X-Test-Account` header to every request, so a capture names its sender even though the credential is masked.
 
 ## What the lab does to fool a tester
 
@@ -102,21 +140,25 @@ referee call request_send '{"case_id": 1, "purpose": "attempt", "actor": "alice@
 
 The daemon keeps the same door open on this machine. The tokens stay inside it.
 
-## A first live run
+## Live runs
 
-One AI model was given the method and the shell door, and a fixed sample of 24 cases on the faulty build. Nobody helped it.
+Twice, a language model was given the method and the shell door, and a fixed sample of cases on the faulty build. Nobody helped it. It chose every request. The verdicts were computed by the judge and then marked against the answer sheet.
 
-| | Live agent, 24 cases |
-|---|---|
-| Cells the policy refuses | 18 |
-| Said "held", and true | 16 of 16 |
-| Real exposures found | 2 of 2 |
-| False alarms | 0 |
-| Allowed cells confirmed | 6 of 6 |
+| | A mid-size model, 24 cases | A small model, 60 cases |
+|---|---|---|
+| Cells the policy refuses | 18 | 45 |
+| Said "held", and true | 16 of 16 | 40 of 40 |
+| Real exposures found | 2 of 2 | 5 of 5 |
+| False alarms | 0 | 0 |
+| Allowed cells confirmed | 6 of 6 | 15 of 15 |
+| Requests sent | 112 | 216 |
+| Cases left without a verdict | 0 | 0 |
 
-Twice the agent asked for a verdict after a refusal that came from a dead session. Both times the judge answered "not proven". The agent reopened the case with a reason, signed in again, repeated the requests, and the case was then judged "held".
+In the first run the model twice asked for a verdict after a refusal that came from a dead session. Both times the judge answered "not proven". The model reopened the case with a reason, signed in again, repeated the requests, and the case was then judged "held". In the second run the model met four dead sessions and renewed each before asking for a verdict.
 
-One model, one run, 24 cases, on a lab written by the same author. Treat it as proof that the door works with a live agent, and nothing more.
+In the second run the lab's own log shows 216 requests received, and the record holds 216 runs with 216 captures whose hashes match. The second model also said what confused it: a verdict of "held" did not say which captures it rested on, and a sign-in page sent with status 200 looked like a success. Both are now answered in the verdict itself: it names its captures, and a refusal that came as status 200 says so.
+
+Two models, two runs, 84 cases, on a lab written by the same author. Treat it as proof that the door works with a live agent, including a small one, and nothing more.
 
 ## Where it stands next to other work
 
@@ -131,7 +173,8 @@ What this project adds is the other half: the negative result. "Tested, and the 
 ## Limits
 
 - This build tests the lab on this machine only. The door refuses any other host.
+- The seal stops a change made through the database file. Its key is in the home folder of the user who runs the door, so a program running as that same user could read it. For real separation, run the agent as another user or in a container that cannot reach the key, the record or the target except through the door.
 - Read requests only. No test that changes data.
 - One object is tested for each case. The lab guarantees that all objects of a class behave alike; a real application does not.
 - The judge compares the attempt with the control. When the attempt returns data the control did not return, it says "not proven" and leaves it to a person.
-- The agent door has been tried with one live model on a fixed sample of 24 cases (see below). That is a first check, not a measurement.
+- The agent door has been tried with two live models on fixed samples of 24 and 60 cases (see above). That is a check that it works, not a measurement.

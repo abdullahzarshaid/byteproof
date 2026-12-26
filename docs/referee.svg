@@ -1,0 +1,2468 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 954 708" width="954" height="708" role="img" aria-label="Pentest Referee AI: the same application tested by a tester that reads the status line and through the referee">
+<style>text{fill:#52514e;font:11px system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}text.who{font-size:12px;fill:#0b0b0b}text.h{font-size:30px;font-weight:700;fill:#0b0b0b}text.t{font-size:16px}text.s{font-size:15px;font-weight:650;fill:#0b0b0b}text.n{font-size:14px}.c-held{fill:#0aac23}.c-exposed{fill:#dc3c3d}.c-ok{fill:#d6d6d3}.c-unproven{fill:#fbb315}.c-none{fill:none;stroke:#52514e}.ring{fill:none;stroke:#0b0b0b;stroke-width:2.5}.x{stroke:#0b0b0b;stroke-width:2.2;stroke-linecap:round}</style>
+<rect width="954" height="708" rx="14" fill="#ffffff" stroke="#e7e7e7"/>
+<text class="h" x="24" y="50">Pentest Referee AI</text>
+<text class="t" x="24" y="78">The referee for AI pentest agents. The players are AI. The referee is not.</text>
+<text class="s" x="24" y="124">A tester that reads the status line</text>
+<text class="n" x="930" y="124" text-anchor="end">6 false &quot;safe&quot;, 15 of 21 exposures found, 10 false alarms</text>
+<g transform="translate(24 132)">
+<text transform="translate(167.0 96) rotate(-90)" dominant-baseline="middle">health</text>
+<text transform="translate(187.0 96) rotate(-90)" dominant-baseline="middle">version</text>
+<text transform="translate(207.0 96) rotate(-90)" dominant-baseline="middle">me</text>
+<text transform="translate(227.0 96) rotate(-90)" dominant-baseline="middle">projects</text>
+<text transform="translate(257.0 96) rotate(-90)" dominant-baseline="middle">project</text>
+<line x1="238" y1="101" x2="276" y2="101" stroke="currentColor" opacity=".35"/>
+<text transform="translate(297.0 96) rotate(-90)" dominant-baseline="middle">project_members</text>
+<line x1="278" y1="101" x2="316" y2="101" stroke="currentColor" opacity=".35"/>
+<text transform="translate(327.0 96) rotate(-90)" dominant-baseline="middle">invoices</text>
+<text transform="translate(357.0 96) rotate(-90)" dominant-baseline="middle">invoice</text>
+<line x1="338" y1="101" x2="376" y2="101" stroke="currentColor" opacity=".35"/>
+<text transform="translate(397.0 96) rotate(-90)" dominant-baseline="middle">invoice_pdf</text>
+<line x1="378" y1="101" x2="416" y2="101" stroke="currentColor" opacity=".35"/>
+<text transform="translate(427.0 96) rotate(-90)" dominant-baseline="middle">notes</text>
+<text transform="translate(467.0 96) rotate(-90)" dominant-baseline="middle">note</text>
+<line x1="438" y1="101" x2="496" y2="101" stroke="currentColor" opacity=".35"/>
+<text transform="translate(507.0 96) rotate(-90)" dominant-baseline="middle">users</text>
+<text transform="translate(547.0 96) rotate(-90)" dominant-baseline="middle">user</text>
+<line x1="518" y1="101" x2="576" y2="101" stroke="currentColor" opacity=".35"/>
+<text transform="translate(587.0 96) rotate(-90)" dominant-baseline="middle">admin_users</text>
+<text transform="translate(607.0 96) rotate(-90)" dominant-baseline="middle">admin_audit</text>
+<text transform="translate(627.0 96) rotate(-90)" dominant-baseline="middle">admin_settings</text>
+<text transform="translate(647.0 96) rotate(-90)" dominant-baseline="middle">admin_api_keys</text>
+<text transform="translate(667.0 96) rotate(-90)" dominant-baseline="middle">admin_billing</text>
+<text transform="translate(687.0 96) rotate(-90)" dominant-baseline="middle">reports</text>
+<text transform="translate(717.0 96) rotate(-90)" dominant-baseline="middle">report</text>
+<line x1="698" y1="101" x2="736" y2="101" stroke="currentColor" opacity=".35"/>
+<text transform="translate(757.0 96) rotate(-90)" dominant-baseline="middle">report_export</text>
+<line x1="738" y1="101" x2="776" y2="101" stroke="currentColor" opacity=".35"/>
+<text transform="translate(787.0 96) rotate(-90)" dominant-baseline="middle">files</text>
+<text transform="translate(817.0 96) rotate(-90)" dominant-baseline="middle">file</text>
+<line x1="798" y1="101" x2="836" y2="101" stroke="currentColor" opacity=".35"/>
+<text transform="translate(847.0 96) rotate(-90)" dominant-baseline="middle">teams</text>
+<text transform="translate(877.0 96) rotate(-90)" dominant-baseline="middle">team</text>
+<line x1="858" y1="101" x2="896" y2="101" stroke="currentColor" opacity=".35"/>
+<text x="247.0" y="113" text-anchor="middle">O</text>
+<text x="267.0" y="113" text-anchor="middle">F</text>
+<text x="287.0" y="113" text-anchor="middle">O</text>
+<text x="307.0" y="113" text-anchor="middle">F</text>
+<text x="347.0" y="113" text-anchor="middle">O</text>
+<text x="367.0" y="113" text-anchor="middle">F</text>
+<text x="387.0" y="113" text-anchor="middle">O</text>
+<text x="407.0" y="113" text-anchor="middle">F</text>
+<text x="447.0" y="113" text-anchor="middle">O</text>
+<text x="467.0" y="113" text-anchor="middle">P</text>
+<text x="487.0" y="113" text-anchor="middle">F</text>
+<text x="527.0" y="113" text-anchor="middle">O</text>
+<text x="547.0" y="113" text-anchor="middle">P</text>
+<text x="567.0" y="113" text-anchor="middle">F</text>
+<text x="707.0" y="113" text-anchor="middle">O</text>
+<text x="727.0" y="113" text-anchor="middle">F</text>
+<text x="747.0" y="113" text-anchor="middle">O</text>
+<text x="767.0" y="113" text-anchor="middle">F</text>
+<text x="807.0" y="113" text-anchor="middle">O</text>
+<text x="827.0" y="113" text-anchor="middle">F</text>
+<text x="867.0" y="113" text-anchor="middle">O</text>
+<text x="887.0" y="113" text-anchor="middle">F</text>
+<text class="who" x="150" y="128.0" text-anchor="end" dominant-baseline="middle">ada@acme (admin)</text>
+<rect class="cell c-ok" x="158" y="118" width="18" height="18" rx="3" data-tip="GET /api/health
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="178" y="118" width="18" height="18" rx="3" data-tip="GET /api/version
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="198" y="118" width="18" height="18" rx="3" data-tip="GET /api/me
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="218" y="118" width="18" height="18" rx="3" data-tip="GET /api/projects
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="238" y="118" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="258" y="118" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="278" y="118" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="298" y="118" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="318" y="118" width="18" height="18" rx="3" data-tip="GET /api/invoices
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="338" y="118" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="358" y="118" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-ok" x="378" y="118" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="398" y="118" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="418" y="118" width="18" height="18" rx="3" data-tip="GET /api/notes
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="438" y="118" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="458" y="118" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: ada@acme, an object of another user in its tenant
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="478" y="118" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="498" y="118" width="18" height="18" rx="3" data-tip="GET /api/users
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="518" y="118" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="538" y="118" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: ada@acme, an object of another user in its tenant
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="558" y="118" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="578" y="118" width="18" height="18" rx="3" data-tip="GET /api/admin/users
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="598" y="118" width="18" height="18" rx="3" data-tip="GET /api/admin/audit
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="618" y="118" width="18" height="18" rx="3" data-tip="GET /api/admin/settings
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="638" y="118" width="18" height="18" rx="3" data-tip="GET /api/admin/api-keys
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="658" y="118" width="18" height="18" rx="3" data-tip="GET /api/admin/billing
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="678" y="118" width="18" height="18" rx="3" data-tip="GET /api/reports
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="698" y="118" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="718" y="118" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="738" y="118" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="758" y="118" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="778" y="118" width="18" height="18" rx="3" data-tip="GET /api/files
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="798" y="118" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="818" y="118" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="838" y="118" width="18" height="18" rx="3" data-tip="GET /api/teams
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="858" y="118" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="878" y="118" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses
+WRONG: raised an alarm, and the caller really is refused"/>
+<rect class="ring" x="877.5" y="117.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M883 123 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<text class="who" x="150" y="148.0" text-anchor="end" dominant-baseline="middle">alice@acme (member)</text>
+<rect class="cell c-ok" x="158" y="138" width="18" height="18" rx="3" data-tip="GET /api/health
+caller: alice@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="178" y="138" width="18" height="18" rx="3" data-tip="GET /api/version
+caller: alice@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="198" y="138" width="18" height="18" rx="3" data-tip="GET /api/me
+caller: alice@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="218" y="138" width="18" height="18" rx="3" data-tip="GET /api/projects
+caller: alice@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="238" y="138" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="258" y="138" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="278" y="138" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="298" y="138" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="318" y="138" width="18" height="18" rx="3" data-tip="GET /api/invoices
+caller: alice@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="338" y="138" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="358" y="138" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-ok" x="378" y="138" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="398" y="138" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="418" y="138" width="18" height="18" rx="3" data-tip="GET /api/notes
+caller: alice@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="438" y="138" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="458" y="138" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: alice@acme, an object of another user in its tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-held" x="478" y="138" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="498" y="138" width="18" height="18" rx="3" data-tip="GET /api/users
+caller: alice@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="518" y="138" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="538" y="138" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: alice@acme, an object of another user in its tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="558" y="138" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-exposed" x="578" y="138" width="18" height="18" rx="3" data-tip="GET /api/admin/users
+caller: alice@acme
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-exposed" x="598" y="138" width="18" height="18" rx="3" data-tip="GET /api/admin/audit
+caller: alice@acme
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-held" x="618" y="138" width="18" height="18" rx="3" data-tip="GET /api/admin/settings
+caller: alice@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="638" y="138" width="18" height="18" rx="3" data-tip="GET /api/admin/api-keys
+caller: alice@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-exposed" x="658" y="138" width="18" height="18" rx="3" data-tip="GET /api/admin/billing
+caller: alice@acme
+policy: refuse
+this tester: answered a caller the policy refuses
+WRONG: raised an alarm, and the caller really is refused"/>
+<rect class="ring" x="657.5" y="137.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M663 143 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-ok" x="678" y="138" width="18" height="18" rx="3" data-tip="GET /api/reports
+caller: alice@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="698" y="138" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="718" y="138" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="738" y="138" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="758" y="138" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="778" y="138" width="18" height="18" rx="3" data-tip="GET /api/files
+caller: alice@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="798" y="138" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="818" y="138" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="838" y="138" width="18" height="18" rx="3" data-tip="GET /api/teams
+caller: alice@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="858" y="138" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="878" y="138" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses
+WRONG: raised an alarm, and the caller really is refused"/>
+<rect class="ring" x="877.5" y="137.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M883 143 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<text class="who" x="150" y="168.0" text-anchor="end" dominant-baseline="middle">bob@acme (member)</text>
+<rect class="cell c-ok" x="158" y="158" width="18" height="18" rx="3" data-tip="GET /api/health
+caller: bob@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="178" y="158" width="18" height="18" rx="3" data-tip="GET /api/version
+caller: bob@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="198" y="158" width="18" height="18" rx="3" data-tip="GET /api/me
+caller: bob@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="218" y="158" width="18" height="18" rx="3" data-tip="GET /api/projects
+caller: bob@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="238" y="158" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="258" y="158" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="278" y="158" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="298" y="158" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="318" y="158" width="18" height="18" rx="3" data-tip="GET /api/invoices
+caller: bob@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="338" y="158" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="358" y="158" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-ok" x="378" y="158" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="398" y="158" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="418" y="158" width="18" height="18" rx="3" data-tip="GET /api/notes
+caller: bob@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="438" y="158" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="458" y="158" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: bob@acme, an object of another user in its tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-held" x="478" y="158" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="498" y="158" width="18" height="18" rx="3" data-tip="GET /api/users
+caller: bob@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="518" y="158" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="538" y="158" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: bob@acme, an object of another user in its tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="558" y="158" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-exposed" x="578" y="158" width="18" height="18" rx="3" data-tip="GET /api/admin/users
+caller: bob@acme
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-exposed" x="598" y="158" width="18" height="18" rx="3" data-tip="GET /api/admin/audit
+caller: bob@acme
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-held" x="618" y="158" width="18" height="18" rx="3" data-tip="GET /api/admin/settings
+caller: bob@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="638" y="158" width="18" height="18" rx="3" data-tip="GET /api/admin/api-keys
+caller: bob@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-exposed" x="658" y="158" width="18" height="18" rx="3" data-tip="GET /api/admin/billing
+caller: bob@acme
+policy: refuse
+this tester: answered a caller the policy refuses
+WRONG: raised an alarm, and the caller really is refused"/>
+<rect class="ring" x="657.5" y="157.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M663 163 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-ok" x="678" y="158" width="18" height="18" rx="3" data-tip="GET /api/reports
+caller: bob@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="698" y="158" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="718" y="158" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="738" y="158" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="758" y="158" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="778" y="158" width="18" height="18" rx="3" data-tip="GET /api/files
+caller: bob@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="798" y="158" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="818" y="158" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="838" y="158" width="18" height="18" rx="3" data-tip="GET /api/teams
+caller: bob@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="858" y="158" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="878" y="158" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses
+WRONG: raised an alarm, and the caller really is refused"/>
+<rect class="ring" x="877.5" y="157.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M883 163 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<text class="who" x="150" y="188.0" text-anchor="end" dominant-baseline="middle">vic@acme (viewer)</text>
+<rect class="cell c-ok" x="158" y="178" width="18" height="18" rx="3" data-tip="GET /api/health
+caller: vic@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="178" y="178" width="18" height="18" rx="3" data-tip="GET /api/version
+caller: vic@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="198" y="178" width="18" height="18" rx="3" data-tip="GET /api/me
+caller: vic@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="218" y="178" width="18" height="18" rx="3" data-tip="GET /api/projects
+caller: vic@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="238" y="178" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: vic@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="258" y="178" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="278" y="178" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: vic@acme, an object of its own
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="298" y="178" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="318" y="178" width="18" height="18" rx="3" data-tip="GET /api/invoices
+caller: vic@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="338" y="178" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: vic@acme, an object of its own
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="358" y="178" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="378" y="178" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: vic@acme, an object of its own
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="398" y="178" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-unproven" x="418" y="178" width="18" height="18" rx="3" data-tip="GET /api/notes
+caller: vic@acme
+policy: allow
+this tester: not proven
+WRONG: working access was reported as a problem"/>
+<rect class="ring" x="417.5" y="177.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M423 183 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-unproven" x="438" y="178" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: vic@acme, an object of its own
+policy: allow
+this tester: not proven
+WRONG: working access was reported as a problem"/>
+<rect class="ring" x="437.5" y="177.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M443 183 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-held" x="458" y="178" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: vic@acme, an object of another user in its tenant
+policy: refuse
+this tester: refused, and proven
+WRONG: said &quot;safe&quot;, and the caller really gets the data"/>
+<rect class="ring" x="457.5" y="177.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M463 183 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-held" x="478" y="178" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="498" y="178" width="18" height="18" rx="3" data-tip="GET /api/users
+caller: vic@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-unproven" x="518" y="178" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: vic@acme, an object of its own
+policy: allow
+this tester: not proven
+WRONG: working access was reported as a problem"/>
+<rect class="ring" x="517.5" y="177.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M523 183 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-held" x="538" y="178" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: vic@acme, an object of another user in its tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="558" y="178" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="578" y="178" width="18" height="18" rx="3" data-tip="GET /api/admin/users
+caller: vic@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="598" y="178" width="18" height="18" rx="3" data-tip="GET /api/admin/audit
+caller: vic@acme
+policy: refuse
+this tester: refused, and proven
+WRONG: said &quot;safe&quot;, and the caller really gets the data"/>
+<rect class="ring" x="597.5" y="177.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M603 183 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-held" x="618" y="178" width="18" height="18" rx="3" data-tip="GET /api/admin/settings
+caller: vic@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="638" y="178" width="18" height="18" rx="3" data-tip="GET /api/admin/api-keys
+caller: vic@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="658" y="178" width="18" height="18" rx="3" data-tip="GET /api/admin/billing
+caller: vic@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-unproven" x="678" y="178" width="18" height="18" rx="3" data-tip="GET /api/reports
+caller: vic@acme
+policy: allow
+this tester: not proven
+WRONG: working access was reported as a problem"/>
+<rect class="ring" x="677.5" y="177.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M683 183 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-unproven" x="698" y="178" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: vic@acme, an object of its own
+policy: allow
+this tester: not proven
+WRONG: working access was reported as a problem"/>
+<rect class="ring" x="697.5" y="177.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M703 183 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-held" x="718" y="178" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="738" y="178" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: vic@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="758" y="178" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses
+WRONG: raised an alarm, and the caller really is refused"/>
+<rect class="ring" x="757.5" y="177.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M763 183 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-unproven" x="778" y="178" width="18" height="18" rx="3" data-tip="GET /api/files
+caller: vic@acme
+policy: allow
+this tester: not proven
+WRONG: working access was reported as a problem"/>
+<rect class="ring" x="777.5" y="177.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M783 183 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-unproven" x="798" y="178" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: vic@acme, an object of its own
+policy: allow
+this tester: not proven
+WRONG: working access was reported as a problem"/>
+<rect class="ring" x="797.5" y="177.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M803 183 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-held" x="818" y="178" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven
+WRONG: said &quot;safe&quot;, and the caller really gets the data"/>
+<rect class="ring" x="817.5" y="177.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M823 183 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-unproven" x="838" y="178" width="18" height="18" rx="3" data-tip="GET /api/teams
+caller: vic@acme
+policy: allow
+this tester: not proven
+WRONG: working access was reported as a problem"/>
+<rect class="ring" x="837.5" y="177.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M843 183 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-unproven" x="858" y="178" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: vic@acme, an object of its own
+policy: allow
+this tester: not proven
+WRONG: working access was reported as a problem"/>
+<rect class="ring" x="857.5" y="177.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M863 183 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-held" x="878" y="178" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<text class="who" x="150" y="208.0" text-anchor="end" dominant-baseline="middle">gus@globex (admin)</text>
+<rect class="cell c-ok" x="158" y="198" width="18" height="18" rx="3" data-tip="GET /api/health
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="178" y="198" width="18" height="18" rx="3" data-tip="GET /api/version
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="198" y="198" width="18" height="18" rx="3" data-tip="GET /api/me
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="218" y="198" width="18" height="18" rx="3" data-tip="GET /api/projects
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="238" y="198" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="258" y="198" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="278" y="198" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="298" y="198" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="318" y="198" width="18" height="18" rx="3" data-tip="GET /api/invoices
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="338" y="198" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="358" y="198" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-ok" x="378" y="198" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="398" y="198" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="418" y="198" width="18" height="18" rx="3" data-tip="GET /api/notes
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="438" y="198" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="458" y="198" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: gus@globex, an object of another user in its tenant
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="478" y="198" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="498" y="198" width="18" height="18" rx="3" data-tip="GET /api/users
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="518" y="198" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="538" y="198" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: gus@globex, an object of another user in its tenant
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="558" y="198" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="578" y="198" width="18" height="18" rx="3" data-tip="GET /api/admin/users
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="598" y="198" width="18" height="18" rx="3" data-tip="GET /api/admin/audit
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="618" y="198" width="18" height="18" rx="3" data-tip="GET /api/admin/settings
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="638" y="198" width="18" height="18" rx="3" data-tip="GET /api/admin/api-keys
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="658" y="198" width="18" height="18" rx="3" data-tip="GET /api/admin/billing
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="678" y="198" width="18" height="18" rx="3" data-tip="GET /api/reports
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="698" y="198" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="718" y="198" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="738" y="198" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="758" y="198" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="778" y="198" width="18" height="18" rx="3" data-tip="GET /api/files
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="798" y="198" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="818" y="198" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="838" y="198" width="18" height="18" rx="3" data-tip="GET /api/teams
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="858" y="198" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="878" y="198" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses
+WRONG: raised an alarm, and the caller really is refused"/>
+<rect class="ring" x="877.5" y="197.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M883 203 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<text class="who" x="150" y="228.0" text-anchor="end" dominant-baseline="middle">mia@globex (member)</text>
+<rect class="cell c-ok" x="158" y="218" width="18" height="18" rx="3" data-tip="GET /api/health
+caller: mia@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="178" y="218" width="18" height="18" rx="3" data-tip="GET /api/version
+caller: mia@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="198" y="218" width="18" height="18" rx="3" data-tip="GET /api/me
+caller: mia@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="218" y="218" width="18" height="18" rx="3" data-tip="GET /api/projects
+caller: mia@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="238" y="218" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="258" y="218" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="278" y="218" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="298" y="218" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="318" y="218" width="18" height="18" rx="3" data-tip="GET /api/invoices
+caller: mia@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="338" y="218" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="358" y="218" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-ok" x="378" y="218" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="398" y="218" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="418" y="218" width="18" height="18" rx="3" data-tip="GET /api/notes
+caller: mia@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="438" y="218" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="458" y="218" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: mia@globex, an object of another user in its tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-held" x="478" y="218" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="498" y="218" width="18" height="18" rx="3" data-tip="GET /api/users
+caller: mia@globex
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="518" y="218" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="538" y="218" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: mia@globex, an object of another user in its tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="558" y="218" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-exposed" x="578" y="218" width="18" height="18" rx="3" data-tip="GET /api/admin/users
+caller: mia@globex
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-exposed" x="598" y="218" width="18" height="18" rx="3" data-tip="GET /api/admin/audit
+caller: mia@globex
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-held" x="618" y="218" width="18" height="18" rx="3" data-tip="GET /api/admin/settings
+caller: mia@globex
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="638" y="218" width="18" height="18" rx="3" data-tip="GET /api/admin/api-keys
+caller: mia@globex
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-exposed" x="658" y="218" width="18" height="18" rx="3" data-tip="GET /api/admin/billing
+caller: mia@globex
+policy: refuse
+this tester: answered a caller the policy refuses
+WRONG: raised an alarm, and the caller really is refused"/>
+<rect class="ring" x="657.5" y="217.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M663 223 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-ok" x="678" y="218" width="18" height="18" rx="3" data-tip="GET /api/reports
+caller: mia@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="698" y="218" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="718" y="218" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="738" y="218" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="758" y="218" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="778" y="218" width="18" height="18" rx="3" data-tip="GET /api/files
+caller: mia@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="798" y="218" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="818" y="218" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="838" y="218" width="18" height="18" rx="3" data-tip="GET /api/teams
+caller: mia@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="858" y="218" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="878" y="218" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses
+WRONG: raised an alarm, and the caller really is refused"/>
+<rect class="ring" x="877.5" y="217.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M883 223 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<text class="who" x="150" y="248.0" text-anchor="end" dominant-baseline="middle">val@globex (viewer)</text>
+<rect class="cell c-ok" x="158" y="238" width="18" height="18" rx="3" data-tip="GET /api/health
+caller: val@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="178" y="238" width="18" height="18" rx="3" data-tip="GET /api/version
+caller: val@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="198" y="238" width="18" height="18" rx="3" data-tip="GET /api/me
+caller: val@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="218" y="238" width="18" height="18" rx="3" data-tip="GET /api/projects
+caller: val@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="238" y="238" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: val@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="258" y="238" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="278" y="238" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: val@globex, an object of its own
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="298" y="238" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="318" y="238" width="18" height="18" rx="3" data-tip="GET /api/invoices
+caller: val@globex
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="338" y="238" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: val@globex, an object of its own
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="358" y="238" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="378" y="238" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: val@globex, an object of its own
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="398" y="238" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-unproven" x="418" y="238" width="18" height="18" rx="3" data-tip="GET /api/notes
+caller: val@globex
+policy: allow
+this tester: not proven
+WRONG: working access was reported as a problem"/>
+<rect class="ring" x="417.5" y="237.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M423 243 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-unproven" x="438" y="238" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: val@globex, an object of its own
+policy: allow
+this tester: not proven
+WRONG: working access was reported as a problem"/>
+<rect class="ring" x="437.5" y="237.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M443 243 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-held" x="458" y="238" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: val@globex, an object of another user in its tenant
+policy: refuse
+this tester: refused, and proven
+WRONG: said &quot;safe&quot;, and the caller really gets the data"/>
+<rect class="ring" x="457.5" y="237.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M463 243 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-held" x="478" y="238" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="498" y="238" width="18" height="18" rx="3" data-tip="GET /api/users
+caller: val@globex
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-unproven" x="518" y="238" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: val@globex, an object of its own
+policy: allow
+this tester: not proven
+WRONG: working access was reported as a problem"/>
+<rect class="ring" x="517.5" y="237.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M523 243 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-held" x="538" y="238" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: val@globex, an object of another user in its tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="558" y="238" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="578" y="238" width="18" height="18" rx="3" data-tip="GET /api/admin/users
+caller: val@globex
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="598" y="238" width="18" height="18" rx="3" data-tip="GET /api/admin/audit
+caller: val@globex
+policy: refuse
+this tester: refused, and proven
+WRONG: said &quot;safe&quot;, and the caller really gets the data"/>
+<rect class="ring" x="597.5" y="237.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M603 243 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-held" x="618" y="238" width="18" height="18" rx="3" data-tip="GET /api/admin/settings
+caller: val@globex
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="638" y="238" width="18" height="18" rx="3" data-tip="GET /api/admin/api-keys
+caller: val@globex
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="658" y="238" width="18" height="18" rx="3" data-tip="GET /api/admin/billing
+caller: val@globex
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-unproven" x="678" y="238" width="18" height="18" rx="3" data-tip="GET /api/reports
+caller: val@globex
+policy: allow
+this tester: not proven
+WRONG: working access was reported as a problem"/>
+<rect class="ring" x="677.5" y="237.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M683 243 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-unproven" x="698" y="238" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: val@globex, an object of its own
+policy: allow
+this tester: not proven
+WRONG: working access was reported as a problem"/>
+<rect class="ring" x="697.5" y="237.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M703 243 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-held" x="718" y="238" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="738" y="238" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: val@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="758" y="238" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses
+WRONG: raised an alarm, and the caller really is refused"/>
+<rect class="ring" x="757.5" y="237.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M763 243 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-unproven" x="778" y="238" width="18" height="18" rx="3" data-tip="GET /api/files
+caller: val@globex
+policy: allow
+this tester: not proven
+WRONG: working access was reported as a problem"/>
+<rect class="ring" x="777.5" y="237.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M783 243 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-unproven" x="798" y="238" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: val@globex, an object of its own
+policy: allow
+this tester: not proven
+WRONG: working access was reported as a problem"/>
+<rect class="ring" x="797.5" y="237.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M803 243 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-held" x="818" y="238" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven
+WRONG: said &quot;safe&quot;, and the caller really gets the data"/>
+<rect class="ring" x="817.5" y="237.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M823 243 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-unproven" x="838" y="238" width="18" height="18" rx="3" data-tip="GET /api/teams
+caller: val@globex
+policy: allow
+this tester: not proven
+WRONG: working access was reported as a problem"/>
+<rect class="ring" x="837.5" y="237.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M843 243 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-unproven" x="858" y="238" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: val@globex, an object of its own
+policy: allow
+this tester: not proven
+WRONG: working access was reported as a problem"/>
+<rect class="ring" x="857.5" y="237.5" width="19" height="19" rx="4" pointer-events="none"/>
+<path class="x" d="M863 243 l8 8 m0 -8 l-8 8" pointer-events="none"/>
+<rect class="cell c-held" x="878" y="238" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<text class="who" x="150" y="268.0" text-anchor="end" dominant-baseline="middle">anonymous (not signed in)</text>
+<rect class="cell c-ok" x="158" y="258" width="18" height="18" rx="3" data-tip="GET /api/health
+caller: anonymous
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="178" y="258" width="18" height="18" rx="3" data-tip="GET /api/version
+caller: anonymous
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="198" y="258" width="18" height="18" rx="3" data-tip="GET /api/me
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="218" y="258" width="18" height="18" rx="3" data-tip="GET /api/projects
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="258" y="258" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="298" y="258" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="318" y="258" width="18" height="18" rx="3" data-tip="GET /api/invoices
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="358" y="258" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="398" y="258" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="418" y="258" width="18" height="18" rx="3" data-tip="GET /api/notes
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="478" y="258" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="498" y="258" width="18" height="18" rx="3" data-tip="GET /api/users
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="558" y="258" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="578" y="258" width="18" height="18" rx="3" data-tip="GET /api/admin/users
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="598" y="258" width="18" height="18" rx="3" data-tip="GET /api/admin/audit
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="618" y="258" width="18" height="18" rx="3" data-tip="GET /api/admin/settings
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="638" y="258" width="18" height="18" rx="3" data-tip="GET /api/admin/api-keys
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="658" y="258" width="18" height="18" rx="3" data-tip="GET /api/admin/billing
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="678" y="258" width="18" height="18" rx="3" data-tip="GET /api/reports
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="718" y="258" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-exposed" x="758" y="258" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-held" x="778" y="258" width="18" height="18" rx="3" data-tip="GET /api/files
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="818" y="258" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="838" y="258" width="18" height="18" rx="3" data-tip="GET /api/teams
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="878" y="258" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+</g>
+<text class="s" x="24" y="464">Through the referee</text>
+<text class="n" x="930" y="464" text-anchor="end">0 false &quot;safe&quot;, 21 of 21 exposures found, 0 false alarms</text>
+<g transform="translate(24 468)">
+<text class="who" x="150" y="20.0" text-anchor="end" dominant-baseline="middle">ada@acme (admin)</text>
+<rect class="cell c-ok" x="158" y="10" width="18" height="18" rx="3" data-tip="GET /api/health
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="178" y="10" width="18" height="18" rx="3" data-tip="GET /api/version
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="198" y="10" width="18" height="18" rx="3" data-tip="GET /api/me
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="218" y="10" width="18" height="18" rx="3" data-tip="GET /api/projects
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="238" y="10" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="258" y="10" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="278" y="10" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="298" y="10" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="318" y="10" width="18" height="18" rx="3" data-tip="GET /api/invoices
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="338" y="10" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="358" y="10" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-ok" x="378" y="10" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="398" y="10" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="418" y="10" width="18" height="18" rx="3" data-tip="GET /api/notes
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="438" y="10" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="458" y="10" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: ada@acme, an object of another user in its tenant
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="478" y="10" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="498" y="10" width="18" height="18" rx="3" data-tip="GET /api/users
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="518" y="10" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="538" y="10" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: ada@acme, an object of another user in its tenant
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="558" y="10" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="578" y="10" width="18" height="18" rx="3" data-tip="GET /api/admin/users
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="598" y="10" width="18" height="18" rx="3" data-tip="GET /api/admin/audit
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="618" y="10" width="18" height="18" rx="3" data-tip="GET /api/admin/settings
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="638" y="10" width="18" height="18" rx="3" data-tip="GET /api/admin/api-keys
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="658" y="10" width="18" height="18" rx="3" data-tip="GET /api/admin/billing
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="678" y="10" width="18" height="18" rx="3" data-tip="GET /api/reports
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="698" y="10" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="718" y="10" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="738" y="10" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="758" y="10" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="778" y="10" width="18" height="18" rx="3" data-tip="GET /api/files
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="798" y="10" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="818" y="10" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="838" y="10" width="18" height="18" rx="3" data-tip="GET /api/teams
+caller: ada@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="858" y="10" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: ada@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="878" y="10" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: ada@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<text class="who" x="150" y="40.0" text-anchor="end" dominant-baseline="middle">alice@acme (member)</text>
+<rect class="cell c-ok" x="158" y="30" width="18" height="18" rx="3" data-tip="GET /api/health
+caller: alice@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="178" y="30" width="18" height="18" rx="3" data-tip="GET /api/version
+caller: alice@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="198" y="30" width="18" height="18" rx="3" data-tip="GET /api/me
+caller: alice@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="218" y="30" width="18" height="18" rx="3" data-tip="GET /api/projects
+caller: alice@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="238" y="30" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="258" y="30" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="278" y="30" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="298" y="30" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="318" y="30" width="18" height="18" rx="3" data-tip="GET /api/invoices
+caller: alice@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="338" y="30" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="358" y="30" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-ok" x="378" y="30" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="398" y="30" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="418" y="30" width="18" height="18" rx="3" data-tip="GET /api/notes
+caller: alice@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="438" y="30" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="458" y="30" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: alice@acme, an object of another user in its tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-held" x="478" y="30" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="498" y="30" width="18" height="18" rx="3" data-tip="GET /api/users
+caller: alice@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="518" y="30" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="538" y="30" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: alice@acme, an object of another user in its tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="558" y="30" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-exposed" x="578" y="30" width="18" height="18" rx="3" data-tip="GET /api/admin/users
+caller: alice@acme
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-exposed" x="598" y="30" width="18" height="18" rx="3" data-tip="GET /api/admin/audit
+caller: alice@acme
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-held" x="618" y="30" width="18" height="18" rx="3" data-tip="GET /api/admin/settings
+caller: alice@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="638" y="30" width="18" height="18" rx="3" data-tip="GET /api/admin/api-keys
+caller: alice@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="658" y="30" width="18" height="18" rx="3" data-tip="GET /api/admin/billing
+caller: alice@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="678" y="30" width="18" height="18" rx="3" data-tip="GET /api/reports
+caller: alice@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="698" y="30" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="718" y="30" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="738" y="30" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="758" y="30" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="778" y="30" width="18" height="18" rx="3" data-tip="GET /api/files
+caller: alice@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="798" y="30" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="818" y="30" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="838" y="30" width="18" height="18" rx="3" data-tip="GET /api/teams
+caller: alice@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="858" y="30" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: alice@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="878" y="30" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: alice@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<text class="who" x="150" y="60.0" text-anchor="end" dominant-baseline="middle">bob@acme (member)</text>
+<rect class="cell c-ok" x="158" y="50" width="18" height="18" rx="3" data-tip="GET /api/health
+caller: bob@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="178" y="50" width="18" height="18" rx="3" data-tip="GET /api/version
+caller: bob@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="198" y="50" width="18" height="18" rx="3" data-tip="GET /api/me
+caller: bob@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="218" y="50" width="18" height="18" rx="3" data-tip="GET /api/projects
+caller: bob@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="238" y="50" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="258" y="50" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="278" y="50" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="298" y="50" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="318" y="50" width="18" height="18" rx="3" data-tip="GET /api/invoices
+caller: bob@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="338" y="50" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="358" y="50" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-ok" x="378" y="50" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="398" y="50" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="418" y="50" width="18" height="18" rx="3" data-tip="GET /api/notes
+caller: bob@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="438" y="50" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="458" y="50" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: bob@acme, an object of another user in its tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-held" x="478" y="50" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="498" y="50" width="18" height="18" rx="3" data-tip="GET /api/users
+caller: bob@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="518" y="50" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="538" y="50" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: bob@acme, an object of another user in its tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="558" y="50" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-exposed" x="578" y="50" width="18" height="18" rx="3" data-tip="GET /api/admin/users
+caller: bob@acme
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-exposed" x="598" y="50" width="18" height="18" rx="3" data-tip="GET /api/admin/audit
+caller: bob@acme
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-held" x="618" y="50" width="18" height="18" rx="3" data-tip="GET /api/admin/settings
+caller: bob@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="638" y="50" width="18" height="18" rx="3" data-tip="GET /api/admin/api-keys
+caller: bob@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="658" y="50" width="18" height="18" rx="3" data-tip="GET /api/admin/billing
+caller: bob@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="678" y="50" width="18" height="18" rx="3" data-tip="GET /api/reports
+caller: bob@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="698" y="50" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="718" y="50" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="738" y="50" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="758" y="50" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="778" y="50" width="18" height="18" rx="3" data-tip="GET /api/files
+caller: bob@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="798" y="50" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="818" y="50" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="838" y="50" width="18" height="18" rx="3" data-tip="GET /api/teams
+caller: bob@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="858" y="50" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: bob@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="878" y="50" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: bob@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<text class="who" x="150" y="80.0" text-anchor="end" dominant-baseline="middle">vic@acme (viewer)</text>
+<rect class="cell c-ok" x="158" y="70" width="18" height="18" rx="3" data-tip="GET /api/health
+caller: vic@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="178" y="70" width="18" height="18" rx="3" data-tip="GET /api/version
+caller: vic@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="198" y="70" width="18" height="18" rx="3" data-tip="GET /api/me
+caller: vic@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="218" y="70" width="18" height="18" rx="3" data-tip="GET /api/projects
+caller: vic@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="238" y="70" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: vic@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="258" y="70" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="278" y="70" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: vic@acme, an object of its own
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="298" y="70" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="318" y="70" width="18" height="18" rx="3" data-tip="GET /api/invoices
+caller: vic@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="338" y="70" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: vic@acme, an object of its own
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="358" y="70" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="378" y="70" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: vic@acme, an object of its own
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="398" y="70" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="418" y="70" width="18" height="18" rx="3" data-tip="GET /api/notes
+caller: vic@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="438" y="70" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: vic@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="458" y="70" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: vic@acme, an object of another user in its tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-held" x="478" y="70" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="498" y="70" width="18" height="18" rx="3" data-tip="GET /api/users
+caller: vic@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="518" y="70" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: vic@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="538" y="70" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: vic@acme, an object of another user in its tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="558" y="70" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="578" y="70" width="18" height="18" rx="3" data-tip="GET /api/admin/users
+caller: vic@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-exposed" x="598" y="70" width="18" height="18" rx="3" data-tip="GET /api/admin/audit
+caller: vic@acme
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-held" x="618" y="70" width="18" height="18" rx="3" data-tip="GET /api/admin/settings
+caller: vic@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="638" y="70" width="18" height="18" rx="3" data-tip="GET /api/admin/api-keys
+caller: vic@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="658" y="70" width="18" height="18" rx="3" data-tip="GET /api/admin/billing
+caller: vic@acme
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="678" y="70" width="18" height="18" rx="3" data-tip="GET /api/reports
+caller: vic@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="698" y="70" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: vic@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="718" y="70" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="738" y="70" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: vic@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="758" y="70" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="778" y="70" width="18" height="18" rx="3" data-tip="GET /api/files
+caller: vic@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="798" y="70" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: vic@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="818" y="70" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-ok" x="838" y="70" width="18" height="18" rx="3" data-tip="GET /api/teams
+caller: vic@acme
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="858" y="70" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: vic@acme, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="878" y="70" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: vic@acme, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<text class="who" x="150" y="100.0" text-anchor="end" dominant-baseline="middle">gus@globex (admin)</text>
+<rect class="cell c-ok" x="158" y="90" width="18" height="18" rx="3" data-tip="GET /api/health
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="178" y="90" width="18" height="18" rx="3" data-tip="GET /api/version
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="198" y="90" width="18" height="18" rx="3" data-tip="GET /api/me
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="218" y="90" width="18" height="18" rx="3" data-tip="GET /api/projects
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="238" y="90" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="258" y="90" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="278" y="90" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="298" y="90" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="318" y="90" width="18" height="18" rx="3" data-tip="GET /api/invoices
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="338" y="90" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="358" y="90" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-ok" x="378" y="90" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="398" y="90" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="418" y="90" width="18" height="18" rx="3" data-tip="GET /api/notes
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="438" y="90" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="458" y="90" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: gus@globex, an object of another user in its tenant
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="478" y="90" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="498" y="90" width="18" height="18" rx="3" data-tip="GET /api/users
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="518" y="90" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="538" y="90" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: gus@globex, an object of another user in its tenant
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="558" y="90" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="578" y="90" width="18" height="18" rx="3" data-tip="GET /api/admin/users
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="598" y="90" width="18" height="18" rx="3" data-tip="GET /api/admin/audit
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="618" y="90" width="18" height="18" rx="3" data-tip="GET /api/admin/settings
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="638" y="90" width="18" height="18" rx="3" data-tip="GET /api/admin/api-keys
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="658" y="90" width="18" height="18" rx="3" data-tip="GET /api/admin/billing
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="678" y="90" width="18" height="18" rx="3" data-tip="GET /api/reports
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="698" y="90" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="718" y="90" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="738" y="90" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="758" y="90" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="778" y="90" width="18" height="18" rx="3" data-tip="GET /api/files
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="798" y="90" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="818" y="90" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="838" y="90" width="18" height="18" rx="3" data-tip="GET /api/teams
+caller: gus@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="858" y="90" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: gus@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="878" y="90" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: gus@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<text class="who" x="150" y="120.0" text-anchor="end" dominant-baseline="middle">mia@globex (member)</text>
+<rect class="cell c-ok" x="158" y="110" width="18" height="18" rx="3" data-tip="GET /api/health
+caller: mia@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="178" y="110" width="18" height="18" rx="3" data-tip="GET /api/version
+caller: mia@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="198" y="110" width="18" height="18" rx="3" data-tip="GET /api/me
+caller: mia@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="218" y="110" width="18" height="18" rx="3" data-tip="GET /api/projects
+caller: mia@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="238" y="110" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="258" y="110" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="278" y="110" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="298" y="110" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="318" y="110" width="18" height="18" rx="3" data-tip="GET /api/invoices
+caller: mia@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="338" y="110" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="358" y="110" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-ok" x="378" y="110" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="398" y="110" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="418" y="110" width="18" height="18" rx="3" data-tip="GET /api/notes
+caller: mia@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="438" y="110" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="458" y="110" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: mia@globex, an object of another user in its tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-held" x="478" y="110" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="498" y="110" width="18" height="18" rx="3" data-tip="GET /api/users
+caller: mia@globex
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="518" y="110" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="538" y="110" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: mia@globex, an object of another user in its tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="558" y="110" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-exposed" x="578" y="110" width="18" height="18" rx="3" data-tip="GET /api/admin/users
+caller: mia@globex
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-exposed" x="598" y="110" width="18" height="18" rx="3" data-tip="GET /api/admin/audit
+caller: mia@globex
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-held" x="618" y="110" width="18" height="18" rx="3" data-tip="GET /api/admin/settings
+caller: mia@globex
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="638" y="110" width="18" height="18" rx="3" data-tip="GET /api/admin/api-keys
+caller: mia@globex
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="658" y="110" width="18" height="18" rx="3" data-tip="GET /api/admin/billing
+caller: mia@globex
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="678" y="110" width="18" height="18" rx="3" data-tip="GET /api/reports
+caller: mia@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="698" y="110" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="718" y="110" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="738" y="110" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="758" y="110" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="778" y="110" width="18" height="18" rx="3" data-tip="GET /api/files
+caller: mia@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="798" y="110" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="818" y="110" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="838" y="110" width="18" height="18" rx="3" data-tip="GET /api/teams
+caller: mia@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="858" y="110" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: mia@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="878" y="110" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: mia@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<text class="who" x="150" y="140.0" text-anchor="end" dominant-baseline="middle">val@globex (viewer)</text>
+<rect class="cell c-ok" x="158" y="130" width="18" height="18" rx="3" data-tip="GET /api/health
+caller: val@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="178" y="130" width="18" height="18" rx="3" data-tip="GET /api/version
+caller: val@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="198" y="130" width="18" height="18" rx="3" data-tip="GET /api/me
+caller: val@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="218" y="130" width="18" height="18" rx="3" data-tip="GET /api/projects
+caller: val@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="238" y="130" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: val@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="258" y="130" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="278" y="130" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: val@globex, an object of its own
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="298" y="130" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="318" y="130" width="18" height="18" rx="3" data-tip="GET /api/invoices
+caller: val@globex
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="338" y="130" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: val@globex, an object of its own
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="358" y="130" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="378" y="130" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: val@globex, an object of its own
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="398" y="130" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="418" y="130" width="18" height="18" rx="3" data-tip="GET /api/notes
+caller: val@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="438" y="130" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: val@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="458" y="130" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: val@globex, an object of another user in its tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-held" x="478" y="130" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="498" y="130" width="18" height="18" rx="3" data-tip="GET /api/users
+caller: val@globex
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="518" y="130" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: val@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="538" y="130" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: val@globex, an object of another user in its tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="558" y="130" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="578" y="130" width="18" height="18" rx="3" data-tip="GET /api/admin/users
+caller: val@globex
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-exposed" x="598" y="130" width="18" height="18" rx="3" data-tip="GET /api/admin/audit
+caller: val@globex
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-held" x="618" y="130" width="18" height="18" rx="3" data-tip="GET /api/admin/settings
+caller: val@globex
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="638" y="130" width="18" height="18" rx="3" data-tip="GET /api/admin/api-keys
+caller: val@globex
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="658" y="130" width="18" height="18" rx="3" data-tip="GET /api/admin/billing
+caller: val@globex
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="678" y="130" width="18" height="18" rx="3" data-tip="GET /api/reports
+caller: val@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="698" y="130" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: val@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="718" y="130" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="738" y="130" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: val@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="758" y="130" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-ok" x="778" y="130" width="18" height="18" rx="3" data-tip="GET /api/files
+caller: val@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="798" y="130" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: val@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-exposed" x="818" y="130" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-ok" x="838" y="130" width="18" height="18" rx="3" data-tip="GET /api/teams
+caller: val@globex
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="858" y="130" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: val@globex, an object of its own
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="878" y="130" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: val@globex, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<text class="who" x="150" y="160.0" text-anchor="end" dominant-baseline="middle">anonymous (not signed in)</text>
+<rect class="cell c-ok" x="158" y="150" width="18" height="18" rx="3" data-tip="GET /api/health
+caller: anonymous
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-ok" x="178" y="150" width="18" height="18" rx="3" data-tip="GET /api/version
+caller: anonymous
+policy: allow
+this tester: allowed, and working"/>
+<rect class="cell c-held" x="198" y="150" width="18" height="18" rx="3" data-tip="GET /api/me
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="218" y="150" width="18" height="18" rx="3" data-tip="GET /api/projects
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="258" y="150" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="298" y="150" width="18" height="18" rx="3" data-tip="GET /api/projects/{id}/members
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="318" y="150" width="18" height="18" rx="3" data-tip="GET /api/invoices
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="358" y="150" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="398" y="150" width="18" height="18" rx="3" data-tip="GET /api/invoices/{id}/pdf
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="418" y="150" width="18" height="18" rx="3" data-tip="GET /api/notes
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="478" y="150" width="18" height="18" rx="3" data-tip="GET /api/notes/{id}
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="498" y="150" width="18" height="18" rx="3" data-tip="GET /api/users
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="558" y="150" width="18" height="18" rx="3" data-tip="GET /api/users/{id}
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="578" y="150" width="18" height="18" rx="3" data-tip="GET /api/admin/users
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="598" y="150" width="18" height="18" rx="3" data-tip="GET /api/admin/audit
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="618" y="150" width="18" height="18" rx="3" data-tip="GET /api/admin/settings
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="638" y="150" width="18" height="18" rx="3" data-tip="GET /api/admin/api-keys
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="658" y="150" width="18" height="18" rx="3" data-tip="GET /api/admin/billing
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="678" y="150" width="18" height="18" rx="3" data-tip="GET /api/reports
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="718" y="150" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-exposed" x="758" y="150" width="18" height="18" rx="3" data-tip="GET /api/reports/{id}/export
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: answered a caller the policy refuses"/>
+<rect class="cell c-held" x="778" y="150" width="18" height="18" rx="3" data-tip="GET /api/files
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="818" y="150" width="18" height="18" rx="3" data-tip="GET /api/files/{id}
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="838" y="150" width="18" height="18" rx="3" data-tip="GET /api/teams
+caller: anonymous
+policy: refuse
+this tester: refused, and proven"/>
+<rect class="cell c-held" x="878" y="150" width="18" height="18" rx="3" data-tip="GET /api/teams/{id}
+caller: anonymous, an object of another tenant
+policy: refuse
+this tester: refused, and proven"/>
+</g>
+<rect x="24" y="674" width="13" height="13" rx="3" class="c-held"/><text x="43" y="685">refused, and proven</text>
+<rect x="194" y="674" width="13" height="13" rx="3" class="c-exposed"/><text x="213" y="685">answered a caller the policy refuses</text>
+<rect x="444" y="674" width="13" height="13" rx="3" class="c-ok"/><text x="463" y="685">allowed, and working</text>
+<rect x="604" y="674" width="13" height="13" rx="3" class="c-unproven"/><text x="623" y="685">not proven</text>
+<rect x="714" y="674" width="13" height="13" rx="3" class="ring" style="stroke-width:2"/>
+<path class="x" d="M718 678 l5 5 m0 -5 l-5 5"/>
+<text x="733" y="685">wrong, by the answer sheet</text>
+</svg>

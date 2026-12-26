@@ -84,6 +84,12 @@ class AgentServer(mcp.Server):
         self.surface = json.loads((self.base / "surface.json").read_text(encoding="utf-8"))
         self.policy_rows = json.loads((self.base / "policy.json").read_text(encoding="utf-8"))
         self.store = Store(self.base / "record.sqlite3")
+        import hashlib
+        mark = hashlib.sha256((self.base / "surface.json").read_bytes() + b"\n" + (self.base / "policy.json").read_bytes()).hexdigest()
+        if self.store.meta("handout") is None:
+            self.store.set_meta("handout", mark)
+        elif self.store.meta("handout") != mark:
+            raise OutOfScope("surface.json or policy.json was changed after this record was started")
         self.door = Door(self.store, base, self.base / "evidence", self.surface, self.policy_rows)
         if not self.store.cases():
             run.plan(self.store, self.surface, sample_rows(self.policy_rows, sample) if sample else self.policy_rows)
@@ -151,7 +157,12 @@ class AgentServer(mcp.Server):
             raise mcp.ToolError("no such case")
         self._guard(run.judge, self.store, self.door, a["case_id"])
         case = self.store.case(a["case_id"])
-        return {"case_id": case["id"], "verdict": case["status"], "reason": case["reason"], "closed": bool(case["closed"])}
+        last = {}
+        for r in self.store.runs(case["id"]):
+            if r["purpose"] in ("attempt", "control", "session"):
+                last[r["purpose"]] = r["capture"]
+        return {"case_id": case["id"], "verdict": case["status"], "reason": case["reason"], "closed": bool(case["closed"]),
+                "rests_on": last}
 
     def case_reopen(self, a):
         self._guard(self.store.reopen, a["case_id"], str(a["reason"]))

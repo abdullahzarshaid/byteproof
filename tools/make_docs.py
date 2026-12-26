@@ -1,4 +1,4 @@
-"""Regenerate docs/RULES.md and docs/demo.svg from the code. Run from the repository root."""
+"""Regenerate docs/RULES.md, docs/demo.svg and docs/referee.svg from the code. Run from the repository root."""
 import html
 import io
 import sys
@@ -83,6 +83,12 @@ if __name__ == "__main__":
     (ROOT / "docs").mkdir(exist_ok=True)
     (ROOT / "docs/RULES.md").write_text(rules_md(), encoding="utf-8", newline="\n")
     (ROOT / "docs/demo.svg").write_text(demo_svg(), encoding="utf-8", newline="\n")
+    from byteproof import harness
+    from byteproof.harness import page
+    from byteproof.lab import model
+    from byteproof.lab.export import surface
+    (ROOT / "docs/referee.svg").write_text(page.picture(harness.run_lab(), model.truth_table(), surface()),
+                                           encoding="utf-8", newline="\n")
     text, summary = benchmark_md()
     (ROOT / "docs/BENCHMARK.md").write_text(text, encoding="utf-8", newline="\n")
     print("wrote docs/RULES.md, docs/demo.svg and docs/BENCHMARK.md (%d cases, %d blocked, %d flagged, %d missed; %d rules)" % (

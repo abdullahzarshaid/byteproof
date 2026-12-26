@@ -51,6 +51,7 @@ CREATE TABLE runs(
   shape TEXT NOT NULL CHECK(shape IN ('data','empty','other','denied','error')),
   capture TEXT NOT NULL UNIQUE,
   sha256 TEXT NOT NULL CHECK(length(sha256) = 64),
+  seal TEXT NOT NULL DEFAULT '',
   ts TEXT NOT NULL);
 
 CREATE TABLE reopen(
@@ -59,6 +60,12 @@ CREATE TABLE reopen(
   reason TEXT NOT NULL CHECK(length(trim(reason)) > 0),
   used INTEGER NOT NULL DEFAULT 0,
   ts TEXT NOT NULL);
+
+CREATE TRIGGER meta_never_changed BEFORE UPDATE ON meta
+BEGIN SELECT RAISE(ABORT, 'a setting of the record is never changed'); END;
+
+CREATE TRIGGER meta_never_removed BEFORE DELETE ON meta
+BEGIN SELECT RAISE(ABORT, 'a setting of the record is never removed'); END;
 
 CREATE TRIGGER run_never_changed BEFORE UPDATE ON runs
 BEGIN SELECT RAISE(ABORT, 'a run is never changed'); END;
@@ -177,15 +184,26 @@ class Store:
         self._do("UPDATE cases SET status = ?, reason = ?, closed = 1 WHERE id = ?", (status, reason, case_id))
 
     def reopen(self, case_id, reason):
+        if not (reason or "").strip():
+            raise Refused("a closed case is reopened only with a written reason")
         self._do("INSERT INTO reopen(case_id, reason, ts) VALUES (?,?,?)", (case_id, reason, now()))
         self._do("UPDATE cases SET closed = 0 WHERE id = ?", (case_id,))
 
     # -- runs -------------------------------------------------------------
-    def add_run(self, case_id, purpose, actor, method, path, status_code, shape, capture, sha256):
+    def add_run(self, case_id, purpose, actor, method, path, status_code, shape, capture, sha256, seal=""):
         return self._do(
-            "INSERT INTO runs(case_id, purpose, actor, method, path, status_code, shape, capture, sha256, ts)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (case_id, purpose, actor, method, path, status_code, shape, capture, sha256, now())).lastrowid
+            "INSERT INTO runs(case_id, purpose, actor, method, path, status_code, shape, capture, sha256, seal, ts)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (case_id, purpose, actor, method, path, status_code, shape, capture, sha256, seal, now())).lastrowid
+
+    # -- settings ---------------------------------------------------------
+    def meta(self, key):
+        row = self.db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def set_meta(self, key, value):
+        """Write a setting once. It can never be changed afterwards."""
+        self._do("INSERT INTO meta(key, value) VALUES (?,?)", (key, value))
 
     def runs(self, case_id=None, purpose=None):
         sql, args = "SELECT * FROM runs WHERE 1=1", []

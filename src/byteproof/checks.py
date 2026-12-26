@@ -422,6 +422,11 @@ _STATED_STATUS = re.compile(
 _INLINE_REQUEST = re.compile(r"(?<![\w/.-])(%s)\s+(/[^\s|`'\"<>),;]*)" % http.METHODS)
 
 
+# Headers that say whose request it was. The last one is a plain label a tester adds to every
+# request of a test account, so that a capture names its sender even when the credential is masked.
+_ACCOUNT_HEADERS = ("authorization", "cookie", "x-api-key", "x-test-account")
+
+
 def _is_identity(name):
     low = name.lower()
     return low in _IDENTITY or low.startswith("x-")
@@ -739,10 +744,10 @@ def check_report(ctx):
             diffs, best = scored[0]
             settled.append((id(block), written.line, best))
             _differences(written, best, check_body, all_bodies, wrapped, complete, narration=narrated)
-            shown = [v for k, v in written.req_headers if k.lower() in ("authorization", "cookie", "x-api-key")
+            shown = [v for k, v in written.req_headers if k.lower() in _ACCOUNT_HEADERS
                      and not match.MARK_BODY.search(v)]
             who = lambda e: tuple(sorted((k.lower(), v) for k, v in e.req_headers
-                                         if k.lower() in ("authorization", "cookie", "x-api-key")))
+                                         if k.lower() in _ACCOUNT_HEADERS))
             others = {who(e) for e in before if e.status is not None and e.status != written.status}
             if written.status is not None and not shown and others - {who(e) for e in pool}:
                 out.append(Result("BP316", subject, "The evidence holds this request answered %s. The report prints %d "

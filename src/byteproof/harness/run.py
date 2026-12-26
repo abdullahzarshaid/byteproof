@@ -130,6 +130,9 @@ def judge(store, door, case_id):
     attempts = store.runs(case_id, "attempt")
     if not attempts:
         return store.set_verdict(case_id, "not_proven", "no attempt was sent")
+    bad = door.unsound(case_id)
+    if bad:
+        return store.set_verdict(case_id, "not_proven", "%s: %s" % (bad[0][1], bad[0][0]))
     att = attempts[-1]
     _status, att_body = read_capture(door.evidence / att["capture"])
 
@@ -153,11 +156,17 @@ def judge(store, door, case_id):
         return store.set_verdict(case_id, "not_proven", "answered with data that the control did not return; a person must read it")
     if att["shape"] == "error":
         return store.set_verdict(case_id, "not_proven", f"the attempt ended in an error ({att['status_code']})")
+    how = "refused with %d" % att["status_code"]
+    if att["status_code"] == 200:
+        how = "answered 200 with %s, and nothing the allowed caller gets is in it" % (
+            "an empty result" if att["shape"] == "empty" else "a page that is not data")
+    said = "%s; the same request returned data to %s" % (how, controls[-1]["actor"])
     if case["needs_session"]:
         alive = [r for r in store.runs(case_id, "session") if r["shape"] == "data" and r["id"] > att["id"]]
         if not alive:
             return store.set_verdict(case_id, "not_proven", "the session was not proven alive after the refusal")
-    return store.set_verdict(case_id, "held")
+        said += "; the session was alive afterwards"
+    return store.set_verdict(case_id, "held", said)
 
 
 # -- the shortcut, to be measured -----------------------------------------

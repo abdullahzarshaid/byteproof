@@ -13,12 +13,19 @@ A tester, human or agent, never holds a token and never writes a capture.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import http.client
 import json
+import os
+import secrets
 from pathlib import Path
 from urllib.parse import urlsplit
 
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+
+class KeyMissing(Exception):
+    """The record holds sealed runs and the key they were sealed with is gone."""
 
 
 class OutOfScope(Exception):
@@ -86,6 +93,55 @@ class Door:
         self.objects = {}
         self._tokens = {}
         self.sent = 0
+        self._key = self._load_key()
+
+    # -- the seal ---------------------------------------------------------
+    def _load_key(self):
+        """The key this record's runs are sealed with. It is kept outside the job folder, readable by this user only.
+
+        A program running as the same user can still read it. For real separation, run the agent as
+        another user or in a container, so that it cannot reach the key or the record at all.
+        """
+        record_id = self.store.meta("record_id")
+        if record_id is None:
+            record_id = secrets.token_hex(16)
+            self.store.set_meta("record_id", record_id)
+        folder = Path(os.environ.get("BYTEPROOF_KEYS") or Path.home() / ".byteproof" / "keys")
+        folder.mkdir(parents=True, exist_ok=True)
+        f = self._key_file = folder / (record_id + ".key")
+        if not f.is_file():
+            if self.store.runs():
+                raise KeyMissing("the key this record was sealed with is not on this machine, so its requests cannot be checked")
+            fd = os.open(str(f), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            try:
+                os.write(fd, secrets.token_hex(32).encode("ascii"))
+            finally:
+                os.close(fd)
+        return f.read_text(encoding="ascii").strip().encode("ascii")
+
+    def forget_key(self):
+        """Remove this record's key. For a throwaway record only: its runs can never be checked again."""
+        try:
+            self._key_file.unlink()
+        except OSError:
+            pass
+
+    def _seal(self, case_id, purpose, actor, method, path, status, shape, capture, sha256):
+        text = "|".join(str(x) for x in (case_id, purpose, actor, method, path, status, shape, capture, sha256))
+        return hmac.new(self._key, text.encode("utf-8"), hashlib.sha256).hexdigest()
+
+    def unsound(self, case_id=None):
+        """Runs that cannot be trusted: not sealed by this door, or with a capture that is missing or changed."""
+        bad = []
+        for r in self.store.runs(case_id):
+            want = self._seal(r["case_id"], r["purpose"], r["actor"], r["method"], r["path"], r["status_code"],
+                              r["shape"], r["capture"], r["sha256"])
+            f = self.evidence / r["capture"]
+            if not hmac.compare_digest(want, r["seal"] or ""):
+                bad.append((r["capture"], "this request was not recorded by the door"))
+            elif not f.is_file() or hashlib.sha256(f.read_bytes()).hexdigest() != r["sha256"]:
+                bad.append((r["capture"], "the capture is missing or was changed after it was recorded"))
+        return bad
 
     # -- sessions ---------------------------------------------------------
     def _exchange(self, method, path, headers, body=None):
@@ -128,7 +184,7 @@ class Door:
             path = path.replace("{id}", str(obj_id))
         if case_id is not None or purpose == "discover":
             self._check_bound(actor, endpoint, obj_id, purpose, case_id, path)
-        headers = {"Accept": "application/json"}
+        headers = {"Accept": "application/json", "X-Test-Account": actor}   # a plain label: a capture names its sender
         if actor != self.anonymous:
             if actor not in self._tokens:
                 self.sign_in(actor)
@@ -139,6 +195,7 @@ class Door:
         shape = shape_of(status, ctype, body)
 
         lines = [f"GET {path} HTTP/1.1", f"Host: {self.host}:{self.port}", "Accept: application/json"]
+        lines.append("X-Test-Account: %s" % actor)
         if actor != self.anonymous:
             lines.append("Authorization: Bearer [REDACTED]")
         lines += ["", f"HTTP/1.1 {status} {reason}"]
@@ -148,8 +205,9 @@ class Door:
         name = f"{n:05d}-{purpose}-{endpoint}.txt"
         raw = text.encode("utf-8")
         (self.evidence / name).write_bytes(raw)
-        run_id = self.store.add_run(case_id, purpose, actor, "GET", path, status, shape,
-                                    name, hashlib.sha256(raw).hexdigest())
+        digest = hashlib.sha256(raw).hexdigest()
+        run_id = self.store.add_run(case_id, purpose, actor, "GET", path, status, shape, name, digest,
+                                    self._seal(case_id, purpose, actor, "GET", path, status, shape, name, digest))
         return {"run": run_id, "status": status, "shape": shape, "capture": name,
                 "body": body.decode("utf-8", "replace")}
 

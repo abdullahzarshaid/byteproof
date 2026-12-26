@@ -1,0 +1,20 @@
+[
+  {
+    "label": "A mid-size language model, a fixed sample of 24 cases",
+    "cases": 24,
+    "held": "16 of 16",
+    "exposures": "2 of 2",
+    "false_alarms": 0,
+    "open": 0,
+    "requests": 112
+  },
+  {
+    "label": "A small language model, a fixed sample of 60 cases",
+    "cases": 60,
+    "held": "40 of 40",
+    "exposures": "5 of 5",
+    "false_alarms": 0,
+    "open": 0,
+    "requests": 216
+  }
+]

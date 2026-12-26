@@ -570,6 +570,19 @@ class ReportTests(Workspace):
                                        "{", '  "id": 7,', '  "email": "[REDACTED]",', '  "role": "member"', "}"))
         self.assertEqual((v["blockers"], v["warnings"]), (0, 0))
 
+    def test_a_plain_account_label_says_whose_request_it_was(self):
+        member = RAW.replace("Authorization: Bearer [REDACTED]", "Authorization: Bearer [REDACTED]\nX-Test-Account: member")
+        admin = member.replace("X-Test-Account: member", "X-Test-Account: admin")
+        captures = {"evidence/a.txt": member.replace("200 OK", "403 Forbidden"), "evidence/b.txt": admin}
+        masked = self.block("GET /api/users/7 HTTP/1.1", "Authorization: Bearer [REDACTED]", "", "HTTP/1.1 403 Forbidden")
+        self.assertEqual(rules_of(self.run_report(masked, captures), "warning"), ["BP316"])
+        named = self.block("GET /api/users/7 HTTP/1.1", "Authorization: Bearer [REDACTED]", "X-Test-Account: member", "",
+                           "HTTP/1.1 403 Forbidden")
+        v = self.run_report(named, captures)
+        self.assertEqual((v["blockers"], v["warnings"]), (0, 0))
+        wrong = self.block("GET /api/users/7 HTTP/1.1", "X-Test-Account: admin", "", "HTTP/1.1 403 Forbidden")
+        self.assertGreater(self.run_report(wrong, captures)["blockers"], 0)
+
     def test_request_that_was_never_captured(self):
         v = self.run_report(self.block("DELETE /api/users/7 HTTP/1.1", "", "HTTP/1.1 204 No Content"))
         self.assertEqual(rules_of(v, "blocker"), ["BP301"])
