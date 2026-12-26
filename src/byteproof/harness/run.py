@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import re
+from decimal import Decimal, InvalidOperation
 
 from .door import leaves, read_capture, relation
 
@@ -231,12 +232,19 @@ def _unescape(s):
 
 
 def _in(value, hay):
-    """Find a control value in the attempt's searchable text. A number must match on its own - not inside a
-    longer number, but allowing a trailing '.0'/'.00' and ordinary punctuation around it; a string matches
-    as a substring, so a value embedded in a message or in markup counts."""
-    if re.fullmatch(r"-?\d+(\.\d+)?", value):
-        pat = r"(?<!\d)(?<!\d\.)" + re.escape(value) + r"(?:\.0+)?(?!\d)(?!\.\d)"
-        return re.search(pat, hay) is not None
+    """Find a control value in the attempt's searchable text. A number is matched by VALUE against the
+    numeric tokens of the text, so 482137, 482137.0 and 482137.00 are one and the same, while it never
+    matches inside a longer number; a string matches as a substring, so a value embedded in a message or
+    in markup counts."""
+    if re.fullmatch(r"-?\d+(?:\.\d+)?", value):
+        want = Decimal(value)
+        for tok in re.findall(r"-?\d+(?:\.\d+)?", hay):
+            try:
+                if Decimal(tok) == want:
+                    return True
+            except InvalidOperation:
+                pass
+        return False
     return value in hay
 
 
@@ -321,6 +329,9 @@ def decide(case, runs, read_body):
     comparable = set()
     for c in [r for r in runs if r["purpose"] == "control" and r["shape"] == "data"]:
         _s, cb = read_body(c["capture"])
+        if not _readable(cb):
+            # the allowed caller's answer could not be read, so a leak against it could not be ruled out
+            return "not_proven", "an answer was nested too deeply to read with confidence; a person must read it"
         if _comparable(cb) - _supplied(c["path"]):
             comparable.add(c["path"])
     for a in attempts:

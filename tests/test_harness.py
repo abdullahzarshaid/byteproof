@@ -964,6 +964,26 @@ class ExposureIsAFact(unittest.TestCase):
         # the value is hidden by percent-encoding in the attempt; only decoding reveals it
         self.assertTrue(_leaks('{"x": "caf%C3%A9-lounge-77"}', '{"name": "caf\u00e9-lounge-77"}'))
 
+    def test_a_deeply_nested_control_leaves_the_case_unresolved(self):
+        from byteproof.harness.run import decide
+        deep = "[" * 150 + "]" * 150      # the allowed caller's answer is nested past the safe depth
+        case = {"policy": "deny", "endpoint": "e", "actor": "m", "id": 1, "needs_session": 0}
+        runs = [
+            {"purpose": "attempt", "shape": "denied", "actor": "m", "path": "/p", "capture": "a.txt", "status_code": 403},
+            {"purpose": "control", "shape": "data", "actor": "ad", "path": "/p", "capture": "c.txt", "status_code": 200},
+        ]
+        # the control cannot be read, so a leak against it cannot be ruled out: never a clean 'held'
+        body = {"a.txt": (403, '{"leaked": "SECRET-77-9911"}'), "c.txt": (200, deep)}
+        status, _why = decide(case, runs, lambda cap: body[cap])
+        self.assertEqual(status, "not_proven")
+
+    def test_numbers_are_compared_by_value_not_text(self):
+        from byteproof.harness.run import _leaks
+        self.assertTrue(_leaks('{"paid": 482137.00}', '{"balance": 482137}'))       # .00 equals the integer
+        self.assertTrue(_leaks('{"paid": 482137}', '{"balance": 482137.0}'))        # integer equals .0 control
+        self.assertTrue(_leaks('{"x": "total 48213.70 due"}', '{"amt": 48213.7}'))  # trailing zero in a fraction
+        self.assertFalse(_leaks('{"x": 48213.75}', '{"amt": 48213.7}'))             # a genuinely different number
+
 
 class WriteUp(unittest.TestCase):
     @classmethod
