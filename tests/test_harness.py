@@ -984,6 +984,18 @@ class ExposureIsAFact(unittest.TestCase):
         self.assertTrue(_leaks('{"x": "total 48213.70 due"}', '{"amt": 48213.7}'))  # trailing zero in a fraction
         self.assertFalse(_leaks('{"x": 48213.75}', '{"amt": 48213.7}'))             # a genuinely different number
 
+    def test_a_value_after_a_hyphen_is_still_found(self):
+        from byteproof.harness.run import _leaks
+        # a '-' straight after a letter or digit is a separator, so the value is not hidden as a negative
+        self.assertTrue(_leaks('{"note": "see ref-482137 today"}', '{"id": 482137}'))
+        self.assertTrue(_leaks('{"note": "order 2024-482137"}', '{"id": 482137}'))
+
+    def test_a_real_negative_number_is_not_confused_with_its_positive(self):
+        from byteproof.harness.run import _leaks
+        # a true minus (nothing word-like before it) keeps the negative distinct from the positive
+        self.assertFalse(_leaks('{"delta": -482137}', '{"id": 482137}'))
+        self.assertTrue(_leaks('{"delta": -482137}', '{"adjustment": -482137}'))
+
 
 class WriteUp(unittest.TestCase):
     @classmethod

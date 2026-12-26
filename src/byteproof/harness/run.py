@@ -234,16 +234,24 @@ def _unescape(s):
 def _in(value, hay):
     """Find a control value in the attempt's searchable text. A number is matched by VALUE against the
     numeric tokens of the text, so 482137, 482137.0 and 482137.00 are one and the same, while it never
-    matches inside a longer number; a string matches as a substring, so a value embedded in a message or
+    matches inside a longer number. A '-' straight after a word character or digit is read as a separator,
+    not a minus sign, so a value in 'ref-482137' or '2024-482137' is still found, while a real negative
+    stays distinct from its positive. A string matches as a substring, so a value embedded in a message or
     in markup counts."""
     if re.fullmatch(r"-?\d+(?:\.\d+)?", value):
         want = Decimal(value)
-        for tok in re.findall(r"-?\d+(?:\.\d+)?", hay):
+        for m in re.finditer(r"(-?)(\d+(?:\.\d+)?)", hay):
             try:
-                if Decimal(tok) == want:
-                    return True
+                mag = Decimal(m.group(2))
             except InvalidOperation:
-                pass
+                continue
+            if m.group(1):   # a '-' was consumed: a real minus only when nothing word-like precedes it
+                prev = hay[m.start() - 1] if m.start() else ""
+                signed = mag if prev.isalnum() else -mag
+            else:
+                signed = mag
+            if signed == want:
+                return True
         return False
     return value in hay
 
