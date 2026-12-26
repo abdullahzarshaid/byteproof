@@ -219,6 +219,52 @@ def cmd_mcp(args):
     return mcp.serve(args.dir)
 
 
+def cmd_lab(args):
+    from .lab import export, serve
+    if args.action == "export":
+        for name in export.write(args.dir or "byteproof-lab", truth=args.truth, hardened=args.hardened):
+            print("wrote %s" % name)
+        return 0
+    import time
+    server, base = serve(port=args.port, hardened=args.hardened)
+    print("lab (%s build) at %s   Ctrl+C to stop" % ("hardened" if args.hardened else "faulty", base))
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        server.shutdown()
+    return 0
+
+
+def cmd_harness(args):
+    from . import harness
+    from .harness import score
+    if args.action == "mcp":
+        from .harness import agent
+        return agent.serve(args.dir or ".", args.base)
+    if args.action == "score":
+        results = json.loads(Path(args.dir).read_text(encoding="utf-8"))
+        truth = json.loads(Path(args.truth).read_text(encoding="utf-8"))
+        s = score.score(results, truth)
+        print(json.dumps(s, indent=2) if args.json else score.table([("this tester", s)]))
+        return 0
+    out = {}
+    for hardened in (False, True):
+        build = "hardened twin" if hardened else "faulty build"
+        r = harness.run_lab(hardened=hardened, workdir=(Path(args.keep) / build.replace(" ", "-")) if args.keep else None)
+        out[build] = {k: {"score": r[k]["score"], "requests": r[k]["requests"]} for k in ("harness", "status_only")}
+        if not args.json:
+            print("\nLab, %s" % build)
+            print(score.table([("with the harness", r["harness"]["score"]), ("status line only", r["status_only"]["score"])]))
+            print("requests sent".ljust(34) + str(r["harness"]["requests"]).rjust(18) + str(r["status_only"]["requests"]).rjust(18))
+    if args.json:
+        print(json.dumps(out, indent=2))
+    else:
+        print("\nThe lab and both testers ship together, so this shows what the lab can tell apart.\n"
+              "It is not a measurement of any other tool.")
+    return 0
+
+
 def build_parser():
     p = argparse.ArgumentParser(
         prog="byteproof", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=EPILOG,
@@ -297,6 +343,22 @@ def build_parser():
     s = sub.add_parser("mcp", help="serve the checks to an AI agent over the Model Context Protocol")
     s.add_argument("dir", nargs="?", default=".")
     s.set_defaults(func=cmd_mcp)
+    s = sub.add_parser("lab", help="a small API with a known answer sheet, to test access control testers on")
+    s.add_argument("action", choices=["serve", "export"])
+    s.add_argument("dir", nargs="?", help="export: the folder to write surface.json and policy.json to")
+    s.add_argument("--port", type=int, default=8791)
+    s.add_argument("--hardened", action="store_true", help="the build with no planted faults")
+    s.add_argument("--truth", action="store_true", help="export: also write the answer sheet (never give it to the tester)")
+    s.set_defaults(func=cmd_lab)
+
+    s = sub.add_parser("harness", help="test access control through one door, with the verdict computed from captures")
+    s.add_argument("action", choices=["demo", "score", "mcp"])
+    s.add_argument("dir", nargs="?", help="score: the results file. mcp: the folder with surface.json and policy.json")
+    s.add_argument("truth", nargs="?", help="score: the answer sheet")
+    s.add_argument("--base", default="http://127.0.0.1:8791", help="mcp: where the lab is running")
+    s.add_argument("--keep", metavar="DIR", help="demo: keep the records and captures in this folder")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_harness)
     return p
 
 

@@ -1,0 +1,211 @@
+"""The record of an access control test, with its rules inside the database.
+
+One SQLite file. A case is one question: may this caller reach this endpoint
+for this class of object. A run is one request that was really sent, with the
+file it was captured to and that file's hash.
+
+The rules are triggers, so they hold for every program that opens the file,
+not only for this one:
+
+* a run is never changed or removed,
+* the question a case asks is never changed,
+* no verdict without a captured attempt,
+* "held" needs a refusal, a paired control request that returned data, and,
+  for a signed-in caller, proof that the session was still alive afterwards,
+* "exposed" and "as expected" need an attempt that returned data,
+* "not proven" needs a reason,
+* a closed case is frozen until it is reopened with a written reason.
+"""
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime, timezone
+
+VERDICTS = ("held", "exposed", "as_expected", "not_proven")
+SHAPES = ("data", "empty", "other", "denied", "error")
+
+SCHEMA = """
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+CREATE TABLE cases(
+  id INTEGER PRIMARY KEY,
+  endpoint TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  policy TEXT NOT NULL CHECK(policy IN ('allow','deny')),
+  needs_session INTEGER NOT NULL CHECK(needs_session IN (0,1)),
+  status TEXT NOT NULL DEFAULT 'planned'
+    CHECK(status IN ('planned','held','exposed','as_expected','not_proven')),
+  reason TEXT NOT NULL DEFAULT '',
+  closed INTEGER NOT NULL DEFAULT 0 CHECK(closed IN (0,1)),
+  UNIQUE(endpoint, actor, scope));
+
+CREATE TABLE runs(
+  id INTEGER PRIMARY KEY,
+  case_id INTEGER REFERENCES cases(id),
+  purpose TEXT NOT NULL CHECK(purpose IN ('discover','attempt','control','session')),
+  actor TEXT NOT NULL,
+  method TEXT NOT NULL,
+  path TEXT NOT NULL,
+  status_code INTEGER NOT NULL,
+  shape TEXT NOT NULL CHECK(shape IN ('data','empty','other','denied','error')),
+  capture TEXT NOT NULL UNIQUE,
+  sha256 TEXT NOT NULL CHECK(length(sha256) = 64),
+  ts TEXT NOT NULL);
+
+CREATE TABLE reopen(
+  id INTEGER PRIMARY KEY,
+  case_id INTEGER NOT NULL REFERENCES cases(id),
+  reason TEXT NOT NULL CHECK(length(trim(reason)) > 0),
+  used INTEGER NOT NULL DEFAULT 0,
+  ts TEXT NOT NULL);
+
+CREATE TRIGGER run_never_changed BEFORE UPDATE ON runs
+BEGIN SELECT RAISE(ABORT, 'a run is never changed'); END;
+
+CREATE TRIGGER run_never_removed BEFORE DELETE ON runs
+BEGIN SELECT RAISE(ABORT, 'a run is never removed'); END;
+
+CREATE TRIGGER run_not_on_closed_case BEFORE INSERT ON runs
+WHEN NEW.case_id IS NOT NULL AND (SELECT closed FROM cases WHERE id = NEW.case_id) = 1
+BEGIN SELECT RAISE(ABORT, 'the case is closed'); END;
+
+CREATE TRIGGER case_starts_planned BEFORE INSERT ON cases
+WHEN NEW.status <> 'planned' OR NEW.closed <> 0
+BEGIN SELECT RAISE(ABORT, 'a case starts planned and open'); END;
+
+CREATE TRIGGER case_never_removed BEFORE DELETE ON cases
+BEGIN SELECT RAISE(ABORT, 'a case is never removed'); END;
+
+CREATE TRIGGER case_question_fixed BEFORE UPDATE ON cases
+WHEN NEW.endpoint <> OLD.endpoint OR NEW.actor <> OLD.actor OR NEW.scope <> OLD.scope
+  OR NEW.policy <> OLD.policy OR NEW.needs_session <> OLD.needs_session OR NEW.id <> OLD.id
+BEGIN SELECT RAISE(ABORT, 'the question a case asks is never changed'); END;
+
+CREATE TRIGGER case_closed_is_frozen BEFORE UPDATE ON cases
+WHEN OLD.closed = 1 AND (NEW.closed = 1 OR NEW.status <> OLD.status OR NEW.reason <> OLD.reason
+  OR NOT EXISTS(SELECT 1 FROM reopen WHERE case_id = OLD.id AND used = 0))
+BEGIN SELECT RAISE(ABORT, 'a closed case is frozen; reopen it with a reason'); END;
+
+CREATE TRIGGER case_reopen_used AFTER UPDATE OF closed ON cases
+WHEN OLD.closed = 1 AND NEW.closed = 0
+BEGIN UPDATE reopen SET used = 1 WHERE case_id = NEW.id AND used = 0; END;
+
+CREATE TRIGGER reopen_never_removed BEFORE DELETE ON reopen
+BEGIN SELECT RAISE(ABORT, 'a reopening is never removed'); END;
+
+CREATE TRIGGER case_not_closed_planned BEFORE UPDATE ON cases
+WHEN NEW.closed = 1 AND NEW.status = 'planned'
+BEGIN SELECT RAISE(ABORT, 'a planned case cannot be closed'); END;
+
+CREATE TRIGGER verdict_needs_attempt BEFORE UPDATE ON cases
+WHEN NEW.status IN ('held','exposed','as_expected')
+  AND NOT EXISTS(SELECT 1 FROM runs WHERE case_id = NEW.id AND purpose = 'attempt')
+BEGIN SELECT RAISE(ABORT, 'no verdict without a captured attempt'); END;
+
+CREATE TRIGGER held_rules BEFORE UPDATE ON cases
+WHEN NEW.status = 'held' AND (
+  NEW.policy <> 'deny'
+  OR (SELECT shape FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' ORDER BY id DESC LIMIT 1)
+     NOT IN ('denied','empty','other')
+  OR NOT EXISTS(SELECT 1 FROM runs WHERE case_id = NEW.id AND purpose = 'control' AND shape = 'data')
+  OR (NEW.needs_session = 1 AND NOT EXISTS(
+        SELECT 1 FROM runs WHERE case_id = NEW.id AND purpose = 'session' AND shape = 'data'
+          AND id > (SELECT MAX(id) FROM runs WHERE case_id = NEW.id AND purpose = 'attempt'))))
+BEGIN SELECT RAISE(ABORT, 'held needs a refusal, a control that returned data, and a live session after it'); END;
+
+CREATE TRIGGER exposed_rules BEFORE UPDATE ON cases
+WHEN NEW.status = 'exposed' AND (
+  NEW.policy <> 'deny'
+  OR (SELECT shape FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' ORDER BY id DESC LIMIT 1)
+     NOT IN ('data','other'))
+BEGIN SELECT RAISE(ABORT, 'exposed needs a refused-by-policy attempt that returned content'); END;
+
+CREATE TRIGGER as_expected_rules BEFORE UPDATE ON cases
+WHEN NEW.status = 'as_expected' AND (
+  NEW.policy <> 'allow'
+  OR (SELECT shape FROM runs WHERE case_id = NEW.id AND purpose = 'attempt' ORDER BY id DESC LIMIT 1) <> 'data')
+BEGIN SELECT RAISE(ABORT, 'as expected needs an allowed attempt that returned data'); END;
+
+CREATE TRIGGER not_proven_needs_reason BEFORE UPDATE ON cases
+WHEN NEW.status = 'not_proven' AND length(trim(NEW.reason)) = 0
+BEGIN SELECT RAISE(ABORT, 'not proven needs a reason'); END;
+"""
+
+
+def now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Refused(Exception):
+    """The record refused a change because it breaks a rule."""
+
+
+class Store:
+    def __init__(self, path):
+        self.db = sqlite3.connect(str(path))
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA foreign_keys = ON")
+        if not self.db.execute("SELECT name FROM sqlite_master WHERE name = 'cases'").fetchone():
+            self.db.executescript(SCHEMA)
+            self.db.commit()
+
+    def _do(self, sql, args=()):
+        try:
+            cur = self.db.execute(sql, args)
+            self.db.commit()
+            return cur
+        except sqlite3.IntegrityError as e:
+            self.db.rollback()
+            raise Refused(str(e)) from None
+
+    # -- cases ------------------------------------------------------------
+    def add_case(self, endpoint, actor, scope, policy, needs_session):
+        return self._do("INSERT INTO cases(endpoint, actor, scope, policy, needs_session) VALUES (?,?,?,?,?)",
+                        (endpoint, actor, scope, policy, 1 if needs_session else 0)).lastrowid
+
+    def cases(self, status=None):
+        if status:
+            return self.db.execute("SELECT * FROM cases WHERE status = ? ORDER BY id", (status,)).fetchall()
+        return self.db.execute("SELECT * FROM cases ORDER BY id").fetchall()
+
+    def case(self, case_id):
+        return self.db.execute("SELECT * FROM cases WHERE id = ?", (case_id,)).fetchone()
+
+    def set_verdict(self, case_id, status, reason=""):
+        """Write a verdict and close the case. The database decides whether it is allowed."""
+        self._do("UPDATE cases SET status = ?, reason = ?, closed = 1 WHERE id = ?", (status, reason, case_id))
+
+    def reopen(self, case_id, reason):
+        self._do("INSERT INTO reopen(case_id, reason, ts) VALUES (?,?,?)", (case_id, reason, now()))
+        self._do("UPDATE cases SET closed = 0 WHERE id = ?", (case_id,))
+
+    # -- runs -------------------------------------------------------------
+    def add_run(self, case_id, purpose, actor, method, path, status_code, shape, capture, sha256):
+        return self._do(
+            "INSERT INTO runs(case_id, purpose, actor, method, path, status_code, shape, capture, sha256, ts)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (case_id, purpose, actor, method, path, status_code, shape, capture, sha256, now())).lastrowid
+
+    def runs(self, case_id=None, purpose=None):
+        sql, args = "SELECT * FROM runs WHERE 1=1", []
+        if case_id is not None:
+            sql += " AND case_id = ?"
+            args.append(case_id)
+        if purpose:
+            sql += " AND purpose = ?"
+            args.append(purpose)
+        return self.db.execute(sql + " ORDER BY id", args).fetchall()
+
+    # -- reading ----------------------------------------------------------
+    def results(self):
+        return [{"endpoint": c["endpoint"], "actor": c["actor"], "scope": c["scope"],
+                 "verdict": c["status"], "reason": c["reason"]} for c in self.cases()]
+
+    def summary(self):
+        out = {r[0]: r[1] for r in self.db.execute("SELECT status, COUNT(*) FROM cases GROUP BY status")}
+        out["runs"] = self.db.execute("SELECT COUNT(*) FROM runs").fetchone()[0]
+        return out
+
+    def close(self):
+        self.db.close()

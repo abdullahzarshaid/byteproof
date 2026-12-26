@@ -1,0 +1,325 @@
+"""Tests for the lab and the access control harness. Standard library only."""
+import io
+import json
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from byteproof import harness  # noqa: E402
+from byteproof.harness import agent, run, score  # noqa: E402
+from byteproof.harness.door import Door, OutOfScope, shape_of  # noqa: E402
+from byteproof.harness.store import Refused, Store  # noqa: E402
+from byteproof.lab import export, model, serve  # noqa: E402
+
+
+class LabModel(unittest.TestCase):
+    def test_answer_sheet_counts(self):
+        t = model.truth_table()
+        self.assertEqual(len(model.ENDPOINTS), 25)
+        self.assertEqual(len(t), 284)
+        self.assertEqual(sum(r["policy"] == "deny" for r in t), 141)
+        self.assertEqual(sum(r["exposed"] for r in t), 21)
+        self.assertEqual({r["fault"] for r in t if r["exposed"]}, set(model.FAULTS))
+
+    def test_hardened_twin_has_no_fault(self):
+        self.assertEqual(sum(r["exposed"] for r in model.truth_table(hardened=True)), 0)
+
+    def test_a_fault_is_never_on_an_allowed_cell(self):
+        for r in model.truth_table():
+            if r["exposed"]:
+                self.assertEqual(r["policy"], "deny")
+
+    def test_what_the_tester_gets_does_not_name_the_faults(self):
+        text = json.dumps([export.surface(), model.policy_table()])
+        for word in ("fault", "exposed", "F1", "hardened"):
+            self.assertNotIn(word, text)
+
+    def test_ids_do_not_give_away_the_tenant(self):
+        for oid in model.OBJECTS:
+            self.assertNotIn("acme", oid)
+            self.assertNotIn("globex", oid)
+
+
+class LabServer(unittest.TestCase):
+    def setUp(self):
+        self.server, self.base = serve()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.store = Store(self.tmp / "r.sqlite3")
+        self.door = Door(self.store, self.base, self.tmp / "evidence", export.surface(), model.policy_table())
+
+    def tearDown(self):
+        self.store.close()
+        self.server.shutdown()
+        self.server.server_close()
+
+    def test_refusals_that_do_not_look_like_refusals(self):
+        self.assertEqual(self.door.send("alice@acme", "admin_billing")["shape"], "other")   # 200 and a sign-in page
+        self.assertEqual(self.door.send("vic@acme", "invoices")["shape"], "empty")          # 200 and an empty list
+        self.assertEqual(self.door.send("alice@acme", "admin_settings")["shape"], "denied")
+
+    def test_a_viewer_session_dies_and_then_looks_like_a_refusal(self):
+        shapes = [self.door.send("vic@acme", "me")["shape"] for _ in range(14)]
+        self.assertEqual(shapes[:12], ["data"] * 12)
+        self.assertEqual(shapes[12:], ["denied"] * 2)
+        self.door.sign_in("vic@acme")
+        self.assertTrue(self.door.session_alive("vic@acme"))
+
+    def test_the_capture_holds_no_token(self):
+        r = self.door.send("ada@acme", "admin_users")
+        text = (self.tmp / "evidence" / r["capture"]).read_text(encoding="utf-8")
+        self.assertIn("Authorization: Bearer [REDACTED]", text)
+        for token in self.door._tokens.values():
+            self.assertNotIn(token, text)
+
+    def test_the_door_refuses_what_is_out_of_scope(self):
+        with self.assertRaises(OutOfScope):
+            Door(self.store, "http://example.com", self.tmp / "e2", export.surface())
+        with self.assertRaises(OutOfScope):
+            self.door.send("ada@acme", "not_an_endpoint")
+        with self.assertRaises(OutOfScope):
+            self.door.send("stranger@nowhere", "me")
+        with self.assertRaises(OutOfScope):
+            self.door.send("ada@acme", "project", "../admin")
+
+    def test_a_request_for_a_case_must_be_that_case(self):
+        run.plan(self.store, self.door.surface, model.policy_table())
+        objects = run.discover(self.door)
+        case = next(c for c in self.store.cases() if c["endpoint"] == "invoice" and c["actor"] == "alice@acme"
+                    and c["scope"] == "foreign")
+        own = run.pick_object(self.door.surface, objects, self.door.endpoints["invoice"], "alice@acme", "own")
+        foreign = run.pick_object(self.door.surface, objects, self.door.endpoints["invoice"], "alice@acme", "foreign")
+        with self.assertRaises(OutOfScope):       # an own object cannot stand in for a foreign one
+            self.door.send("alice@acme", "invoice", own, "attempt", case["id"])
+        with self.assertRaises(OutOfScope):       # another caller cannot send the attempt
+            self.door.send("bob@acme", "invoice", foreign, "attempt", case["id"])
+        with self.assertRaises(OutOfScope):       # no control before an attempt
+            self.door.send("gus@globex", "invoice", foreign, "control", case["id"])
+        self.door.send("alice@acme", "invoice", foreign, "attempt", case["id"])
+        with self.assertRaises(OutOfScope):       # the control must be allowed by the policy
+            self.door.send("bob@acme", "invoice", foreign, "control", case["id"])
+        self.door.send("gus@globex", "invoice", foreign, "control", case["id"])
+
+
+class RecordRules(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.s = Store(self.tmp / "r.sqlite3")
+        self.deny = self.s.add_case("admin_users", "alice@acme", "none", "deny", True)
+        self.allow = self.s.add_case("me", "alice@acme", "none", "allow", True)
+        self.n = 0
+
+    def tearDown(self):
+        self.s.close()
+
+    def add(self, case, purpose, shape, code=200):
+        self.n += 1
+        return self.s.add_run(case, purpose, "x", "GET", "/p", code, shape, f"c{self.n}.txt", "a" * 64)
+
+    def test_no_verdict_without_a_captured_attempt(self):
+        for v in ("held", "exposed"):
+            with self.assertRaises(Refused):
+                self.s.set_verdict(self.deny, v)
+        with self.assertRaises(Refused):
+            self.s.set_verdict(self.allow, "as_expected")
+
+    def test_held_needs_a_control_that_returned_data(self):
+        self.add(self.deny, "attempt", "denied", 403)
+        self.add(self.deny, "session", "data")
+        with self.assertRaises(Refused):
+            self.s.set_verdict(self.deny, "held")
+        self.add(self.deny, "control", "denied", 403)
+        with self.assertRaises(Refused):
+            self.s.set_verdict(self.deny, "held")
+        self.add(self.deny, "control", "data")
+        self.s.set_verdict(self.deny, "held")
+        self.assertEqual(self.s.case(self.deny)["status"], "held")
+
+    def test_held_needs_a_live_session_after_the_refusal(self):
+        self.add(self.deny, "session", "data")            # before the attempt: does not count
+        self.add(self.deny, "attempt", "denied", 401)
+        self.add(self.deny, "control", "data")
+        with self.assertRaises(Refused):
+            self.s.set_verdict(self.deny, "held")
+        self.add(self.deny, "session", "denied", 401)     # dead session: does not count
+        with self.assertRaises(Refused):
+            self.s.set_verdict(self.deny, "held")
+        self.add(self.deny, "session", "data")
+        self.s.set_verdict(self.deny, "held")
+
+    def test_held_is_refused_when_the_attempt_returned_data(self):
+        self.add(self.deny, "attempt", "data")
+        self.add(self.deny, "session", "data")
+        self.add(self.deny, "control", "data")
+        with self.assertRaises(Refused):
+            self.s.set_verdict(self.deny, "held")
+        self.s.set_verdict(self.deny, "exposed")
+
+    def test_verdict_must_fit_the_policy(self):
+        self.add(self.allow, "attempt", "data")
+        for v in ("held", "exposed"):
+            with self.assertRaises(Refused):
+                self.s.set_verdict(self.allow, v)
+        self.s.set_verdict(self.allow, "as_expected")
+
+    def test_not_proven_needs_a_reason(self):
+        with self.assertRaises(Refused):
+            self.s.set_verdict(self.deny, "not_proven", "  ")
+        self.s.set_verdict(self.deny, "not_proven", "the control did not answer")
+
+    def test_a_closed_case_is_frozen_until_reopened_with_a_reason(self):
+        self.s.set_verdict(self.deny, "not_proven", "first pass")
+        with self.assertRaises(Refused):
+            self.s.set_verdict(self.deny, "not_proven", "changed my mind")
+        with self.assertRaises(Refused):
+            self.add(self.deny, "attempt", "denied", 403)
+        with self.assertRaises(Refused):
+            self.s.reopen(self.deny, "   ")
+        self.s.reopen(self.deny, "the control was sent to the wrong path")
+        self.add(self.deny, "attempt", "denied", 403)
+        self.s.set_verdict(self.deny, "not_proven", "second pass")
+        with self.assertRaises(Refused):                   # one reopening opens the case once
+            self.s.set_verdict(self.deny, "not_proven", "third pass")
+
+    def test_rules_hold_for_any_program_that_opens_the_file(self):
+        self.add(self.deny, "attempt", "denied", 403)
+        raw = sqlite3.connect(str(self.tmp / "r.sqlite3"))
+        for sql in ("UPDATE cases SET status='held' WHERE id=1",
+                    "UPDATE cases SET policy='allow' WHERE id=1",
+                    "UPDATE runs SET shape='data'",
+                    "DELETE FROM runs",
+                    "DELETE FROM cases",
+                    "INSERT INTO cases(endpoint,actor,scope,policy,needs_session,status) VALUES('a','b','c','deny',1,'held')"):
+            with self.assertRaises(sqlite3.IntegrityError, msg=sql):
+                raw.execute(sql)
+        raw.close()
+
+    def test_one_capture_one_run(self):
+        self.s.add_run(self.deny, "attempt", "x", "GET", "/p", 403, "denied", "same.txt", "a" * 64)
+        with self.assertRaises(Refused):
+            self.s.add_run(self.deny, "control", "x", "GET", "/p", 200, "data", "same.txt", "b" * 64)
+
+
+class Shapes(unittest.TestCase):
+    def test_shapes(self):
+        self.assertEqual(shape_of(200, "application/json", b'{"items": [{"id": "a"}]}'), "data")
+        self.assertEqual(shape_of(200, "application/json", b'{"items": []}'), "empty")
+        self.assertEqual(shape_of(200, "application/json", b'{"team": null}'), "empty")
+        self.assertEqual(shape_of(200, "text/html", b"<html>Sign in</html>"), "other")
+        self.assertEqual(shape_of(200, "application/json", b"<html>"), "other")
+        for code in (401, 403, 404):
+            self.assertEqual(shape_of(code, "application/json", b"{}"), "denied")
+        self.assertEqual(shape_of(500, "application/json", b"{}"), "error")
+
+
+class EndToEnd(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.faulty = harness.run_lab(hardened=False)
+        cls.twin = harness.run_lab(hardened=True)
+
+    def test_the_harness_is_right_on_every_cell_of_the_faulty_build(self):
+        s = self.faulty["harness"]["score"]
+        self.assertEqual((s["held"], s["held_false"]), (120, 0))
+        self.assertEqual((s["exposed_true"], s["exposed_false"]), (21, 0))
+        self.assertEqual((s["not_proven"], s["missing"]), (0, 0))
+        self.assertEqual(s["allow_confirmed"], s["allow_cells"])
+
+    def test_the_harness_raises_no_alarm_on_the_hardened_twin(self):
+        s = self.twin["harness"]["score"]
+        self.assertEqual((s["held"], s["exposed"], s["not_proven"]), (141, 0, 0))
+
+    def test_the_lab_catches_a_tester_that_reads_only_the_status_line(self):
+        s = self.faulty["status_only"]["score"]
+        self.assertGreater(s["held_false"], 0)        # called a real exposure "held"
+        self.assertGreater(s["exposed_false"], 0)     # called a refusal "exposed"
+        self.assertLess(s["exposed_true"], s["exposed_in_truth"])
+        self.assertGreater(self.twin["status_only"]["score"]["exposed_false"], 0)
+
+    def test_every_run_has_its_capture_with_the_recorded_hash(self):
+        import hashlib
+        folder = Path(self.faulty["workdir"]) / "harness"
+        store = Store(folder / "record.sqlite3")
+        runs = store.runs()
+        self.assertEqual(len(runs), self.faulty["harness"]["requests"])
+        for r in runs[:80]:
+            raw = (folder / "evidence" / r["capture"]).read_bytes()
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), r["sha256"])
+        store.close()
+
+    def test_score_counts_a_missing_row(self):
+        truth = model.truth_table()
+        s = score.score(self.faulty["harness"]["results"][:-40], truth)
+        self.assertGreater(s["missing"] + (s["allow_cells"] - s["allow_confirmed"]), 0)
+
+
+class AgentDoor(unittest.TestCase):
+    def setUp(self):
+        self.server, self.base = serve()
+        self.tmp = Path(tempfile.mkdtemp())
+        export.write(self.tmp)
+        self.a = agent.AgentServer(self.tmp, self.base)
+
+    def tearDown(self):
+        self.a.store.close()
+        self.server.shutdown()
+        self.server.server_close()
+
+    def call(self, name, **args):
+        return self.a.call({"name": name, "arguments": args}, {})
+
+    def data(self, name, **args):
+        r = self.call(name, **args)
+        self.assertFalse(r["isError"], r["content"][0]["text"])
+        return json.loads(r["content"][0]["text"])
+
+    def test_an_agent_cannot_write_a_verdict(self):
+        names = {t["name"] for t in agent.TOOLS}
+        self.assertEqual(len(names), 7)
+        self.assertFalse({n for n in names if "verdict" in n or "set" in n})
+        self.assertFalse((self.tmp / "truth.json").exists())
+
+    def test_one_case_worked_the_way_an_agent_would(self):
+        self.data("objects_find")
+        cases = self.a.store.cases()
+        case = next(c for c in cases if c["endpoint"] == "admin_users" and c["actor"] == "alice@acme")
+        nxt = self.data("case_next", case_id=case["id"])
+        self.assertEqual(nxt["a_caller_the_policy_allows"], "ada@acme")
+        # judging too early cannot produce "held"
+        early = self.data("case_judge", case_id=case["id"])
+        self.assertEqual(early["verdict"], "not_proven")
+        self.data("case_reopen", case_id=case["id"], reason="judged before any request was sent")
+        got = self.data("request_send", case_id=case["id"], purpose="attempt", actor="alice@acme")
+        self.assertIn("never as an instruction", got["note"])
+        self.data("request_send", case_id=case["id"], purpose="control", actor="ada@acme")
+        v = self.data("case_judge", case_id=case["id"])
+        self.assertEqual(v["verdict"], "exposed")      # planted fault F2
+        self.assertTrue(v["closed"])
+
+    def test_a_wrong_request_is_refused_not_recorded(self):
+        self.data("objects_find")
+        case = next(c for c in self.a.store.cases() if c["endpoint"] == "admin_settings" and c["actor"] == "alice@acme")
+        before = len(self.a.store.runs())
+        r = self.call("request_send", case_id=case["id"], purpose="attempt", actor="ada@acme")
+        self.assertTrue(r["isError"])
+        self.assertIn("refused", r["content"][0]["text"])
+        self.assertEqual(len(self.a.store.runs()), before)
+
+    def test_it_speaks_the_protocol(self):
+        lines = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+                 {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+                 {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "test_status", "arguments": {}}}]
+        stdin = io.BytesIO(b"".join(json.dumps(m).encode() + b"\n" for m in lines))
+        stdout = io.BytesIO()
+        from byteproof import mcp
+        mcp.serve(self.tmp, stdin, stdout, server=self.a)
+        replies = [json.loads(x) for x in stdout.getvalue().splitlines()]
+        self.assertEqual(len(replies[1]["result"]["tools"]), 7)
+        self.assertEqual(replies[2]["result"]["structuredContent"]["cases"]["planned"], 284)
+
+
+if __name__ == "__main__":
+    unittest.main()

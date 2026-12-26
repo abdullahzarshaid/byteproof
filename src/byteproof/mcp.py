@@ -113,6 +113,10 @@ def _inside(base, value):
 
 
 class Server:
+    tools = TOOLS
+    instructions = ("Before stating that a finding is confirmed, an endpoint is covered or a report is "
+                    "ready, ask this server. Quote proof with evidence_quote; do not write it from memory.")
+
     def __init__(self, base):
         self.base = Path(base).resolve()
 
@@ -332,13 +336,12 @@ class Server:
                     "protocolVersion": state["protocol"],
                     "capabilities": {"tools": {"listChanged": False}},
                     "serverInfo": {"name": "byteproof", "version": __version__},
-                    "instructions": "Before stating that a finding is confirmed, an endpoint is covered or a report is "
-                                    "ready, ask this server. Quote proof with evidence_quote; do not write it from memory.",
+                    "instructions": self.instructions,
                 }
             elif method == "ping":
                 result = {}
             elif method == "tools/list":
-                result = {"tools": TOOLS}
+                result = {"tools": self.tools}
             elif method == "tools/call":
                 result = self.call(params, state)
             else:
@@ -349,7 +352,7 @@ class Server:
 
     def call(self, params, state):
         name, args = params.get("name"), params.get("arguments") or {}
-        if name not in {t["name"] for t in TOOLS}:
+        if name not in {t["name"] for t in self.tools}:
             return {"content": [{"type": "text", "text": "unknown tool: %s" % name}], "isError": True}
         try:
             data = getattr(self, name)(args)
@@ -374,10 +377,10 @@ def _brief(verdict):
     }
 
 
-def serve(base=".", stdin=None, stdout=None):
+def serve(base=".", stdin=None, stdout=None, server=None):
     stdin = stdin or sys.stdin.buffer
     stdout = stdout or sys.stdout.buffer
-    server, state = Server(base), {}
+    server, state = server or Server(base), {}
     print("byteproof %s serving %s over stdio" % (__version__, server.base), file=sys.stderr)
     for raw in iter(stdin.readline, b""):
         raw = raw.strip()

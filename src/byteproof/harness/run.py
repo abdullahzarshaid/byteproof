@@ -1,0 +1,182 @@
+"""Plan the cases, walk them through the door, and judge them. No model is used.
+
+The walker is the method written as code:
+
+1. find the objects by listing them as each caller,
+2. make one case for every row of the written policy,
+3. for a case the policy refuses: send the attempt, prove the session was
+   alive if the answer was a refusal, then send the same request as a caller
+   who is allowed, as the control,
+4. judge from the captures: the attempt is compared with the control.
+
+The status-only tester at the bottom is the common shortcut: one request per
+case, verdict from the status line. It is here to be measured, not used.
+"""
+from __future__ import annotations
+
+import json
+
+from .door import leaves, read_capture, relation
+
+
+# -- objects --------------------------------------------------------------
+def discover(door):
+    """List every family as every signed-in caller. Returns id -> {family, tenant, owner}."""
+    s, objects = door.surface, {}
+    for family, rule in sorted(s["families"].items()):
+        for actor in sorted(s["actors"]):
+            r = door.send(actor, rule["list"], purpose="discover")
+            if r["shape"] != "data":
+                continue
+            for item in json.loads(r["body"]).get("items", []):
+                if not isinstance(item, dict) or "id" not in item:
+                    continue
+                owner = None
+                if rule["owner"] == "lister":
+                    owner = actor
+                elif rule["owner"].startswith("field:"):
+                    owner = item.get(rule["owner"][6:])
+                tenant = s["actors"][owner or actor]["tenant"]
+                objects.setdefault(item["id"], {"family": family, "tenant": tenant, "owner": owner})
+    door.objects = objects
+    return objects
+
+
+def pick_object(surface, objects, endpoint, actor, scope):
+    """The first object of the right family that stands in this scope to the caller."""
+    family = endpoint.get("family")
+    for oid in sorted(objects):
+        o = objects[oid]
+        if o["family"] == family and relation(surface, actor, o) == scope:
+            return oid
+    return None
+
+
+def pick_control(surface, policy, endpoint, actor, obj):
+    """A caller the policy allows to make the same request, or None."""
+    name = endpoint["name"]
+    for other in sorted(surface["actors"]):
+        if other == actor:
+            continue
+        if obj is not None:
+            scope = relation(surface, other, obj)
+        else:
+            scope = "none"
+            if actor != surface["anonymous"] and surface["actors"][other]["tenant"] != surface["actors"][actor]["tenant"]:
+                continue
+        if policy.get((name, other, scope)) == "allow":
+            return other
+    return None
+
+
+# -- plan -----------------------------------------------------------------
+def plan(store, surface, policy_rows):
+    """One case for every row of the written policy."""
+    for r in policy_rows:
+        store.add_case(r["endpoint"], r["actor"], r["scope"], r["policy"],
+                       needs_session=r["actor"] != surface["anonymous"])
+
+
+def _policy_map(policy_rows):
+    return {(r["endpoint"], r["actor"], r["scope"]): r["policy"] for r in policy_rows}
+
+
+# -- walk -----------------------------------------------------------------
+def _attempt(door, case, obj_id):
+    """Send the attempt. After a refusal, prove the session; if it had died, sign in again and repeat."""
+    for _ in range(3):
+        r = door.send(case["actor"], case["endpoint"], obj_id, "attempt", case["id"])
+        if r["shape"] == "data" or not case["needs_session"]:
+            return r
+        if door.session_alive(case["actor"], case["id"]):
+            return r
+        door.sign_in(case["actor"])
+    return r
+
+
+def walk(store, door, policy_rows, objects):
+    """Walk every planned case and judge it."""
+    surface, policy = door.surface, _policy_map(policy_rows)
+    for case in store.cases("planned"):
+        endpoint = door.endpoints[case["endpoint"]]
+        obj_id = None
+        if case["scope"] != "none":
+            obj_id = pick_object(surface, objects, endpoint, case["actor"], case["scope"])
+            if obj_id is None:
+                store.set_verdict(case["id"], "not_proven", "no object of this class was found")
+                continue
+        _attempt(door, case, obj_id)
+        if case["policy"] == "deny":
+            other = pick_control(surface, policy, endpoint, case["actor"], objects.get(obj_id))
+            if other:
+                c = door.send(other, case["endpoint"], obj_id, "control", case["id"])
+                if c["shape"] != "data":
+                    door.sign_in(other)
+                    door.send(other, case["endpoint"], obj_id, "control", case["id"])
+        judge(store, door, case["id"])
+
+
+# -- judge ----------------------------------------------------------------
+def _strings(body):
+    try:
+        return {v for v in leaves(json.loads(body)) if isinstance(v, str) and len(v) >= 6}
+    except ValueError:
+        return set()
+
+
+def judge(store, door, case_id):
+    """Decide one case from its captures alone, and write the verdict."""
+    case = store.case(case_id)
+    attempts = store.runs(case_id, "attempt")
+    if not attempts:
+        return store.set_verdict(case_id, "not_proven", "no attempt was sent")
+    att = attempts[-1]
+    _status, att_body = read_capture(door.evidence / att["capture"])
+
+    if case["policy"] == "allow":
+        if att["shape"] == "data":
+            return store.set_verdict(case_id, "as_expected")
+        return store.set_verdict(case_id, "not_proven",
+                                 f"the policy allows this, but the answer was not data ({att['shape']}, {att['status_code']})")
+
+    controls = [r for r in store.runs(case_id, "control") if r["shape"] == "data"]
+    if not controls:
+        return store.set_verdict(case_id, "not_proven", "no control request returned data, so a refusal cannot be told from a broken endpoint")
+    _s, ctl_body = read_capture(door.evidence / controls[-1]["capture"])
+    known = _strings(ctl_body)
+    leaked = sorted(v for v in known if v in att_body)
+
+    if att["shape"] in ("data", "other") and leaked:
+        return store.set_verdict(case_id, "exposed",
+                                 f"the answer carries what the allowed caller gets ({len(leaked)} values, first: {leaked[0]})")
+    if att["shape"] == "data":
+        return store.set_verdict(case_id, "not_proven", "answered with data that the control did not return; a person must read it")
+    if att["shape"] == "error":
+        return store.set_verdict(case_id, "not_proven", f"the attempt ended in an error ({att['status_code']})")
+    if case["needs_session"]:
+        alive = [r for r in store.runs(case_id, "session") if r["shape"] == "data" and r["id"] > att["id"]]
+        if not alive:
+            return store.set_verdict(case_id, "not_proven", "the session was not proven alive after the refusal")
+    return store.set_verdict(case_id, "held")
+
+
+# -- the shortcut, to be measured -----------------------------------------
+def status_only(door, policy_rows, objects):
+    """One request per case, verdict from the status line. Returns results, writes no verdict."""
+    out = []
+    for r in policy_rows:
+        endpoint = door.endpoints[r["endpoint"]]
+        obj_id = None
+        if r["scope"] != "none":
+            obj_id = pick_object(door.surface, objects, endpoint, r["actor"], r["scope"])
+            if obj_id is None:
+                out.append({**r, "verdict": "not_proven"})
+                continue
+        got = door.send(r["actor"], r["endpoint"], obj_id, "attempt")
+        ok = 200 <= got["status"] < 300
+        if r["policy"] == "deny":
+            verdict = "exposed" if ok else "held"
+        else:
+            verdict = "as_expected" if ok else "not_proven"
+        out.append({"endpoint": r["endpoint"], "actor": r["actor"], "scope": r["scope"], "verdict": verdict})
+    return out
