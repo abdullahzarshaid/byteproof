@@ -331,9 +331,20 @@ class AgentDoor(unittest.TestCase):
         import threading
         import urllib.error
         import urllib.request
-        httpd = agent.make_door_server(self.a, 0)
-        port = httpd.server_address[1]
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        job = Path(tempfile.mkdtemp())
+        export.write(job)
+        box, ready = {}, threading.Event()
+
+        def serve_door():                      # the record is opened in the thread that serves it
+            box["agent"] = agent.AgentServer(job, self.base)
+            box["httpd"] = agent.make_door_server(box["agent"], 0)
+            ready.set()
+            box["httpd"].serve_forever()
+            box["agent"].store.close()
+        thread = threading.Thread(target=serve_door, daemon=True)
+        thread.start()
+        self.assertTrue(ready.wait(10))
+        port = box["httpd"].server_address[1]
         token = agent._token_file(port).read_text(encoding="ascii")
         body = json.dumps({"name": "test_status", "arguments": {}}).encode()
 
@@ -341,24 +352,26 @@ class AgentDoor(unittest.TestCase):
             req = urllib.request.Request("http://127.0.0.1:%d/" % port, data=body, headers=headers)
             try:
                 with urllib.request.urlopen(req, timeout=10) as r:
-                    return r.status
+                    return r.status, json.loads(r.read())
             except urllib.error.HTTPError as e:
-                return e.code
+                return e.code, None
         try:
             good = {"Content-Type": "application/json", "X-Door-Token": token}
-            self.assertEqual(post(good), 200)
-            self.assertEqual(post({"Content-Type": "application/json"}), 403)                       # no secret
-            self.assertEqual(post({**good, "X-Door-Token": "wrong"}), 403)
-            self.assertEqual(post({**good, "Origin": "http://evil.example"}), 403)                  # a browser adds this
-            self.assertEqual(post({"Content-Type": "text/plain", "X-Door-Token": token}), 403)      # a form post
-            self.assertEqual(post({**good, "Host": "evil.example"}), 403)                           # a rebound name
+            status, answer = post(good)
+            self.assertEqual((status, answer["error"]), (200, False))
+            self.assertEqual(post({"Content-Type": "application/json"})[0], 403)                       # no secret
+            self.assertEqual(post({**good, "X-Door-Token": "wrong"})[0], 403)
+            self.assertEqual(post({**good, "Origin": "http://evil.example"})[0], 403)                  # a browser adds this
+            self.assertEqual(post({"Content-Type": "text/plain", "X-Door-Token": token})[0], 403)      # a form post
+            self.assertEqual(post({**good, "Host": "evil.example"})[0], 403)                           # a rebound name
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 self.assertEqual(agent.call("test_status", "{}", port=port), 0)
             self.assertIn("planned", out.getvalue())
         finally:
-            httpd.shutdown()
-            httpd.server_close()
+            box["httpd"].shutdown()
+            thread.join(10)
+            box["httpd"].server_close()
             agent._token_file(port).unlink()
 
     def test_it_speaks_the_protocol(self):
